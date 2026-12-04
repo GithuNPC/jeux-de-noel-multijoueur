@@ -1,0 +1,23 @@
+{
+  "rules": {
+    "rooms": {
+      "$roomId": {
+        ".read": true,
+        ".write": false,
+        "meta": {
+          ".read": true,
+          ".write": "$roomId.matches(/^[A-Z0-9]{4,8}$/)",
+          ".validate": "newData.hasChildren(['status', 'round', 'updatedAt']) && newData.child('status').isString() && (newData.child('status').val() === 'lobby' || newData.child('status').val() === 'countdown' || newData.child('status').val() === 'playing' || newData.child('status').val() === 'finished') && newData.child('round').isNumber() && newData.child('round').val() >= 0 && newData.child('updatedAt').isNumber() && (!newData.child('countdownStart').exists() || newData.child('countdownStart').val() === null || newData.child('countdownStart').isNumber()) && (!newData.child('winnerId').exists() || newData.child('winnerId').val() === null || (newData.child('winnerId').isString() && newData.child('winnerId').val().length <= 64)) && (!newData.child('winnerName').exists() || newData.child('winnerName').val() === null || (newData.child('winnerName').isString() && newData.child('winnerName').val().length <= 20))"
+        },
+        "players": {
+          ".read": true,
+          "$playerId": {
+            ".read": true,
+            ".write": "$roomId.matches(/^[A-Z0-9]{4,8}$/) && $playerId.matches(/^[a-zA-Z0-9_-]{3,40}$/)",
+            ".validate": "!newData.exists() || (newData.hasChildren(['name', 'avatar', 'ready', 'lives', 'action', 'timestamp']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 20 && newData.child('ready').isBoolean() && newData.child('lives').isNumber() && newData.child('lives').val() >= 0 && newData.child('lives').val() <= 3 && (newData.child('lives').val() % 1 === 0) && newData.child('action').isString() && (newData.child('action').val() === 'idle' || newData.child('action').val() === 'jump' || newData.child('action').val() === 'duck') && newData.child('timestamp').isNumber() && newData.child('avatar').hasChildren(['character', 'hatColor', 'scarfColor']) && (newData.child('avatar/character').val() === 'elf' || newData.child('avatar/character').val() === 'santa' || newData.child('avatar/character').val() === 'reindeer' || newData.child('avatar/character').val() === 'gingerbread' || newData.child('avatar/character').val() === 'snowman' || newData.child('avatar/character').val() === 'penguin') && newData.child('avatar/hatColor').isString() && newData.child('avatar/hatColor').val().matches(/^#[0-9a-fA-F]{6}$/) && newData.child('avatar/scarfColor').isString() && newData.child('avatar/scarfColor').val().matches(/^#[0-9a-fA-F]{6}$/))"
+          }
+        }
+      }
+    }
+  }
+}
