@@ -16,6 +16,7 @@ export interface AvatarVisualState {
   name: string;
   avatar: AvatarConfig;
   lives: number;
+  maxLives?: number;
   ready: boolean;
   isBot: boolean;
   angle: number;
@@ -41,6 +42,7 @@ interface AvatarRig {
   labelTexture: THREE.CanvasTexture;
   lastName: string;
   lastLives: number;
+  lastMaxLives: number;
   lastReady: boolean;
   lastEliminated: boolean;
   signature: string;
@@ -349,6 +351,7 @@ function drawLabelCanvas(
   canvas: HTMLCanvasElement,
   name: string,
   lives: number,
+  maxLives: number,
   ready: boolean,
   eliminated: boolean
 ): void {
@@ -395,12 +398,14 @@ function drawLabelCanvas(
     ctx.fillStyle = '#ffd166';
     ctx.fillText('👏 SPECTATEUR', canvas.width / 2, 84);
   } else {
-    const startX = canvas.width / 2 - 44;
-    for (let i = 0; i < INITIAL_LIVES; i += 1) {
+    const total = Math.max(1, maxLives);
+    const step = total >= 5 ? 36 : 44;
+    const startX = canvas.width / 2 - ((total - 1) * step) / 2;
+    for (let i = 0; i < total; i += 1) {
       const alive = i < lives;
-      ctx.font = '28px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+      ctx.font = `${total >= 5 ? 24 : 28}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
       ctx.globalAlpha = alive ? 1 : 0.25;
-      ctx.fillText(alive ? '❤️' : '🖤', startX + i * 44, 84);
+      ctx.fillText(alive ? '❤️' : '🖤', startX + i * step, 84);
     }
     ctx.globalAlpha = 1;
   }
@@ -457,17 +462,20 @@ export class Avatars3DManager {
         this.group.add(rig.root);
       }
 
+      const maxLives = p.maxLives ?? INITIAL_LIVES;
       if (
         rig.lastName !== p.name ||
         rig.lastLives !== p.lives ||
+        rig.lastMaxLives !== maxLives ||
         rig.lastReady !== p.ready ||
         rig.lastEliminated !== p.eliminated
       ) {
         rig.lastName = p.name;
         rig.lastLives = p.lives;
+        rig.lastMaxLives = maxLives;
         rig.lastReady = p.ready;
         rig.lastEliminated = p.eliminated;
-        drawLabelCanvas(rig.labelCanvas, p.name, p.lives, p.ready, p.eliminated);
+        drawLabelCanvas(rig.labelCanvas, p.name, p.lives, maxLives, p.ready, p.eliminated);
         rig.labelTexture.needsUpdate = true;
       }
 
@@ -588,10 +596,11 @@ export class Avatars3DManager {
       root.add(auraRing);
     }
 
+    const maxLives = p.maxLives ?? INITIAL_LIVES;
     const canvas = document.createElement('canvas');
     canvas.width = 320;
     canvas.height = 112;
-    drawLabelCanvas(canvas, p.name, p.lives, p.ready, p.eliminated);
+    drawLabelCanvas(canvas, p.name, p.lives, maxLives, p.ready, p.eliminated);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
@@ -614,6 +623,7 @@ export class Avatars3DManager {
       labelTexture: texture,
       lastName: p.name,
       lastLives: p.lives,
+      lastMaxLives: maxLives,
       lastReady: p.ready,
       lastEliminated: p.eliminated,
       signature,

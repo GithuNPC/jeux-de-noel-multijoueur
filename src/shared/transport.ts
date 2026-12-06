@@ -11,7 +11,11 @@ export interface RoomTransport {
   subscribeMeta(roomId: string, cb: (meta: RoomMeta | null) => void): Unsubscribe;
   updateMeta(roomId: string, patch: Partial<RoomMeta>): Promise<void>;
   updatePlayerFields(roomId: string, playerId: string, patch: Partial<PlayerRecord>): Promise<void>;
-  resetAllPlayersForReplay(roomId: string, playerIds: string[]): Promise<void>;
+  resetAllPlayersForReplay(
+    roomId: string,
+    playerIds: string[],
+    startingLives?: number
+  ): Promise<void>;
   removePlayer(roomId: string, playerId: string): Promise<void>;
   joinOrUpdatePlayer(roomId: string, playerId: string, record: PlayerRecord): Promise<void>;
   setPlayerAction(roomId: string, playerId: string, action: PlayerAction): Promise<void>;

@@ -1,12 +1,13 @@
 import {
   COUNTDOWN_SECONDS,
-  INITIAL_LIVES,
+  DEFAULT_GAME_OPTIONS,
   INVINCIBILITY_MS,
   JUMP_DURATION_MS,
   MAX_PLAYERS,
   normalizeAvatarConfig,
   randomizeAvatarConfig,
   type AvatarConfig,
+  type GameOptions,
   type PlayerAction,
   type PlayersMap,
   type RoomStatus,
@@ -67,6 +68,8 @@ export interface CollisionCheckInput {
   playerAngle: number;
   lowBarAngle: number;
   highBarAngle: number;
+  lowBarEnabled?: boolean;
+  highBarEnabled?: boolean;
   jumpHeight: number;
   duckAmount: number;
   invincibleRemainingMs: number;
@@ -90,8 +93,12 @@ export function evaluateBarCollision(input: CollisionCheckInput): CollisionCheck
     };
   }
 
-  const nearLow = angularDistance(input.playerAngle, input.lowBarAngle) < HIT_WINDOW_RAD;
-  const nearHigh = angularDistance(input.playerAngle, input.highBarAngle) < HIT_WINDOW_RAD;
+  const lowEnabled = input.lowBarEnabled ?? true;
+  const highEnabled = input.highBarEnabled ?? true;
+
+  const nearLow = lowEnabled && angularDistance(input.playerAngle, input.lowBarAngle) < HIT_WINDOW_RAD;
+  const nearHigh =
+    highEnabled && angularDistance(input.playerAngle, input.highBarAngle) < HIT_WINDOW_RAD;
 
   let hitBy: 'low' | 'high' | null = null;
   if (nearLow && input.jumpHeight < 0.55) {
@@ -163,13 +170,34 @@ export interface GameEngineCallbacks {
 
 export interface GameSnapshot {
   status: RoomStatus;
+  paused: boolean;
   round: number;
   countdownSecondsLeft: number;
   speedMultiplier: number;
   reverseWarningActive: boolean;
   direction: 1 | -1;
+  lowBarEnabled: boolean;
+  highBarEnabled: boolean;
+  maxLives: number;
+  options: GameOptions;
   players: InternalPlayer[];
   podium: PodiumEntry[];
+}
+
+function getDifficultyCurve(options: GameOptions): {
+  startSpeed: number;
+  maxSpeed: number;
+  rampPerSec: number;
+} {
+  switch (options.difficulty) {
+    case 'chill':
+      return { startSpeed: 0.6, maxSpeed: 1.5, rampPerSec: 0.02 };
+    case 'turbo':
+      return { startSpeed: 1.1, maxSpeed: 2.75, rampPerSec: 0.048 };
+    case 'normal':
+    default:
+      return { startSpeed: 0.78, maxSpeed: 2.15, rampPerSec: 0.032 };
+  }
 }
 
 export class GameEngine {
@@ -178,7 +206,9 @@ export class GameEngine {
   private readonly cb: GameEngineCallbacks;
 
   private playersMap = new Map<string, InternalPlayer>();
+  private options: GameOptions = { ...DEFAULT_GAME_OPTIONS };
   private status: RoomStatus = 'lobby';
+  private paused = false;
   private round = 0;
   private countdownRemainingSec = 0;
   private lastAnnouncedCountdown = -1;
@@ -204,11 +234,53 @@ export class GameEngine {
     return this.status;
   }
 
-  public getBarAngles(): { low: number; high: number; reverseWarning: boolean } {
+  public getOptions(): GameOptions {
+    return { ...this.options };
+  }
+
+  public updateOptions(patch: Partial<GameOptions>): void {
+    this.options = { ...this.options, ...patch };
+    if (this.status === 'lobby') {
+      for (const p of this.playersMap.values()) {
+        p.lives = this.options.startingLives;
+        p.maxLives = this.options.startingLives;
+        if (!p.isBot) {
+          void this.transport.updatePlayerFields(this.roomId, p.id, {
+            lives: this.options.startingLives,
+          });
+        }
+      }
+      void this.transport.updateMeta(this.roomId, {
+        maxLives: this.options.startingLives,
+      });
+    }
+    this.emitSnapshot();
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  public togglePause(): boolean {
+    if (this.status !== 'playing' && this.status !== 'countdown') return false;
+    this.paused = !this.paused;
+    this.emitSnapshot();
+    return this.paused;
+  }
+
+  public getBarAngles(): {
+    low: number;
+    high: number;
+    reverseWarning: boolean;
+    lowVisible: boolean;
+    highVisible: boolean;
+  } {
     return {
       low: this.lowBarAngle,
       high: this.highBarAngle,
       reverseWarning: this.reversePhase === 'warning',
+      lowVisible: this.options.barMode !== 'high_only',
+      highVisible: this.options.barMode !== 'low_only',
     };
   }
 
@@ -219,7 +291,6 @@ export class GameEngine {
   public applyRemotePlayers(remote: PlayersMap): void {
     const remoteIds = new Set(Object.keys(remote));
 
-    // Supprimer les joueurs distants déconnectés (sauf bots locaux)
     for (const [id, p] of this.playersMap.entries()) {
       if (!p.isBot && !remoteIds.has(id)) {
         this.playersMap.delete(id);
@@ -232,7 +303,7 @@ export class GameEngine {
       if (!existing) {
         if (this.playersMap.size >= MAX_PLAYERS) continue;
         const created = this.createInternalPlayer(id, rec.name, normalizedAvatar, rec.ready, false);
-        created.lives = rec.lives;
+        created.lives = this.status === 'lobby' ? this.options.startingLives : rec.lives;
         created.action = rec.action;
         this.playersMap.set(id, created);
         this.redistributeRingAngles();
@@ -242,9 +313,9 @@ export class GameEngine {
         existing.name = rec.name;
         existing.avatar = normalizedAvatar;
         existing.ready = rec.ready;
-        // Pendant le lobby, on accepte lives ; pendant playing l'hôte est autoritaire sur lives
         if (this.status === 'lobby') {
-          existing.lives = rec.lives;
+          existing.lives = this.options.startingLives;
+          existing.maxLives = this.options.startingLives;
         }
         if (rec.action !== existing.action) {
           if (rec.action === 'jump' && existing.jumpElapsedMs <= 0) {
@@ -282,39 +353,45 @@ export class GameEngine {
     }
   }
 
+  public removeAllBots(): void {
+    if (this.status !== 'lobby') return;
+    for (const [id, p] of this.playersMap.entries()) {
+      if (p.isBot) {
+        this.playersMap.delete(id);
+      }
+    }
+    this.redistributeRingAngles();
+    this.emitSnapshot();
+  }
+
   public forceStart(): void {
     if (this.status === 'playing' || this.status === 'countdown') return;
     if (this.playersMap.size === 0) {
       this.addDemoBots(4);
     }
+    this.resetPlayersStateForMatch(true);
     this.startCountdown();
   }
 
   public replayWithSamePlayers(): void {
-    const realIds: string[] = [];
-    for (const p of this.playersMap.values()) {
-      p.lives = INITIAL_LIVES;
-      p.ready = true;
-      p.action = 'idle';
-      p.jumpElapsedMs = 0;
-      p.jumpHeight = 0;
-      p.duckAmount = 0;
-      p.invincibleRemainingMs = 0;
-      p.eliminated = false;
-      p.eliminationProgress = 0;
-      p.eliminatedAtSec = null;
-      if (!p.isBot) realIds.push(p.id);
-    }
-    this.redistributeRingAngles();
-    void this.transport.resetAllPlayersForReplay(this.roomId, realIds);
+    this.resetPlayersStateForMatch(true);
     this.startCountdown();
   }
 
   public returnToLobby(): void {
     this.status = 'lobby';
+    this.paused = false;
     this.podium = [];
+    this.reversePhase = 'normal';
+    this.reverseWarningTimerSec = 0;
+    this.countdownRemainingSec = 0;
+    this.currentSpeed = getDifficultyCurve(this.options).startSpeed;
+    this.lowBarAngle = 0;
+    this.highBarAngle = Math.PI;
+
     for (const p of this.playersMap.values()) {
-      p.lives = INITIAL_LIVES;
+      p.lives = this.options.startingLives;
+      p.maxLives = this.options.startingLives;
       p.ready = p.isBot;
       p.action = 'idle';
       p.jumpElapsedMs = 0;
@@ -326,25 +403,28 @@ export class GameEngine {
       p.eliminatedAtSec = null;
       if (!p.isBot) {
         void this.transport.updatePlayerFields(this.roomId, p.id, {
-          lives: INITIAL_LIVES,
+          lives: this.options.startingLives,
           ready: false,
           action: 'idle',
         });
       }
     }
+    this.redistributeRingAngles();
     void this.transport.updateMeta(this.roomId, {
       status: 'lobby',
       countdownStart: null,
       winnerId: null,
       winnerName: null,
+      maxLives: this.options.startingLives,
     });
     this.emitSnapshot();
   }
 
   public step(dtSec: number): void {
+    if (this.paused) return;
+
     const clampedDt = Math.min(0.08, Math.max(0, dtSec));
 
-    // Animation d'éjection hors piste même après élimination ou fin
     for (const p of this.playersMap.values()) {
       if (p.eliminated && p.eliminationProgress < 1) {
         p.eliminationProgress = Math.min(1, p.eliminationProgress + clampedDt * 1.4);
@@ -370,42 +450,51 @@ export class GameEngine {
     }
 
     this.playElapsedSec += clampedDt;
-    const baseTargetSpeed = Math.min(2.15, 0.78 + this.playElapsedSec * 0.032);
+    const curve = getDifficultyCurve(this.options);
+    const chaosBoost =
+      this.options.barMode === 'chaos' ? Math.sin(this.playElapsedSec * 1.7) * 0.35 : 0;
+    const baseTargetSpeed = Math.min(
+      curve.maxSpeed,
+      Math.max(0.45, curve.startSpeed + this.playElapsedSec * curve.rampPerSec + chaosBoost)
+    );
 
+    const allowReversals = this.options.reversalsEnabled || this.options.barMode === 'chaos';
     if (this.reversePhase === 'normal') {
       this.currentSpeed = THREE_LERP(this.currentSpeed, baseTargetSpeed, clampedDt * 2.5);
-      if (this.playElapsedSec >= this.nextReverseAtSec) {
+      if (allowReversals && this.playElapsedSec >= this.nextReverseAtSec) {
         this.reversePhase = 'warning';
         this.reverseWarningTimerSec = 1.6;
         this.cb.onReverseWarning();
       }
     } else {
       this.reverseWarningTimerSec -= clampedDt;
-      // Décélération douce pendant l'alerte
       this.currentSpeed = Math.max(0.08, this.currentSpeed - clampedDt * 1.5);
       if (this.reverseWarningTimerSec <= 0) {
         this.direction = this.direction === 1 ? -1 : 1;
         this.reversePhase = 'normal';
-        this.nextReverseAtSec = this.playElapsedSec + 10 + Math.random() * 5;
+        this.nextReverseAtSec =
+          this.playElapsedSec +
+          (this.options.barMode === 'chaos' ? 6 + Math.random() * 3 : 10 + Math.random() * 5);
       }
     }
 
     this.lowBarAngle = normalizeAngle(this.lowBarAngle + this.direction * this.currentSpeed * clampedDt);
     this.highBarAngle = computeHighBarAngle(this.lowBarAngle, this.playElapsedSec, this.currentSpeed);
 
-    // Mise à jour des joueurs + bots + collisions
+    const lowEnabled = this.options.barMode !== 'high_only';
+    const highEnabled = this.options.barMode !== 'low_only';
+
     for (const p of this.playersMap.values()) {
       if (p.eliminated) continue;
 
       if (p.isBot) {
-        this.updateBotAI(p);
+        this.updateBotAI(p, lowEnabled, highEnabled);
       }
 
       if (p.invincibleRemainingMs > 0) {
         p.invincibleRemainingMs = Math.max(0, p.invincibleRemainingMs - clampedDt * 1000);
       }
 
-      // Saut parabolique 0.7s
       if (p.jumpElapsedMs > 0) {
         p.jumpElapsedMs += clampedDt * 1000;
         if (p.jumpElapsedMs >= JUMP_DURATION_MS) {
@@ -421,7 +510,6 @@ export class GameEngine {
         p.jumpHeight = 0;
       }
 
-      // Accroupissement lissé
       const targetDuck = p.action === 'duck' && p.jumpHeight <= 0.01 ? 1 : 0;
       const duckStep = clampedDt * 9;
       if (p.duckAmount < targetDuck) {
@@ -434,6 +522,8 @@ export class GameEngine {
         playerAngle: p.angle,
         lowBarAngle: this.lowBarAngle,
         highBarAngle: this.highBarAngle,
+        lowBarEnabled: lowEnabled,
+        highBarEnabled: highEnabled,
         jumpHeight: p.jumpHeight,
         duckAmount: p.duckAmount,
         invincibleRemainingMs: p.invincibleRemainingMs,
@@ -461,23 +551,56 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  private resetPlayersStateForMatch(syncRealPlayers: boolean): void {
+    const realIds: string[] = [];
+    for (const p of this.playersMap.values()) {
+      p.lives = this.options.startingLives;
+      p.maxLives = this.options.startingLives;
+      p.ready = true;
+      p.action = 'idle';
+      p.jumpElapsedMs = 0;
+      p.jumpHeight = 0;
+      p.duckAmount = 0;
+      p.invincibleRemainingMs = 0;
+      p.eliminated = false;
+      p.eliminationProgress = 0;
+      p.eliminatedAtSec = null;
+      if (!p.isBot) realIds.push(p.id);
+    }
+    this.redistributeRingAngles();
+    if (syncRealPlayers && realIds.length > 0) {
+      void this.transport.resetAllPlayersForReplay(
+        this.roomId,
+        realIds,
+        this.options.startingLives
+      );
+    }
+  }
+
   private checkAutoCountdown(): void {
     const all = Array.from(this.playersMap.values());
+    const hasHuman = all.some((p) => !p.isBot);
     if (this.status === 'lobby') {
-      if (all.length >= 2 && all.length <= MAX_PLAYERS && all.every((p) => p.ready)) {
+      if (hasHuman && all.length >= 2 && all.length <= MAX_PLAYERS && all.every((p) => p.ready)) {
+        this.resetPlayersStateForMatch(true);
         this.startCountdown();
       }
     } else if (this.status === 'countdown') {
       if (all.length < 2 || !all.every((p) => p.ready)) {
-        // Un joueur s'est déconnecté ou a annulé "Prêt"
         this.status = 'lobby';
-        void this.transport.updateMeta(this.roomId, { status: 'lobby', countdownStart: null });
+        this.paused = false;
+        void this.transport.updateMeta(this.roomId, {
+          status: 'lobby',
+          countdownStart: null,
+          maxLives: this.options.startingLives,
+        });
       }
     }
   }
 
   private startCountdown(): void {
     this.status = 'countdown';
+    this.paused = false;
     this.countdownRemainingSec = COUNTDOWN_SECONDS;
     this.lastAnnouncedCountdown = -1;
     this.podium = [];
@@ -486,37 +609,51 @@ export class GameEngine {
       countdownStart: Date.now(),
       winnerId: null,
       winnerName: null,
+      maxLives: this.options.startingLives,
     });
     this.emitSnapshot();
   }
 
   private beginPlaying(): void {
+    const curve = getDifficultyCurve(this.options);
     this.status = 'playing';
+    this.paused = false;
     this.round += 1;
     this.playElapsedSec = 0;
     this.direction = 1;
-    this.currentSpeed = 0.78;
+    this.currentSpeed = curve.startSpeed;
     this.lowBarAngle = 0;
     this.highBarAngle = computeHighBarAngle(0, 0, this.currentSpeed);
     this.reversePhase = 'normal';
-    this.nextReverseAtSec = 10 + Math.random() * 4;
+    this.nextReverseAtSec =
+      this.options.barMode === 'chaos' ? 6 + Math.random() * 3 : 10 + Math.random() * 4;
 
     void this.transport.updateMeta(this.roomId, {
       status: 'playing',
       countdownStart: null,
       round: this.round,
+      maxLives: this.options.startingLives,
     });
     this.cb.onGameStart();
   }
 
-  private updateBotAI(bot: InternalPlayer): void {
-    const lowDiff = angularDistance(bot.angle, this.lowBarAngle);
-    const highDiff = angularDistance(bot.angle, this.highBarAngle);
+  private updateBotAI(bot: InternalPlayer, lowEnabled: boolean, highEnabled: boolean): void {
+    const lowDiff = lowEnabled ? angularDistance(bot.angle, this.lowBarAngle) : Infinity;
+    const highDiff = highEnabled ? angularDistance(bot.angle, this.highBarAngle) : Infinity;
 
-    // Taux d'erreur progressif léger pour que les manches se terminent naturellement
-    const errorProb = Math.min(0.24, 0.04 + this.playElapsedSec * 0.004);
+    let baseError = 0.04;
+    let maxError = 0.24;
+    if (this.options.botSkill === 'easy') {
+      baseError = 0.22;
+      maxError = 0.44;
+    } else if (this.options.botSkill === 'pro') {
+      baseError = 0.01;
+      maxError = 0.1;
+    }
+    const errorProb = Math.min(maxError, baseError + this.playElapsedSec * 0.004);
+
     if (this.playElapsedSec > bot.botNextReactionRollAt) {
-      bot.botNextReactionRollAt = this.playElapsedSec + 0.35;
+      bot.botNextReactionRollAt = this.playElapsedSec + 0.32;
       if (lowDiff < 0.42 && bot.jumpElapsedMs <= 0) {
         if (Math.random() > errorProb) {
           bot.action = 'jump';
@@ -539,6 +676,7 @@ export class GameEngine {
     if (!shouldEnd) return;
 
     this.status = 'finished';
+    this.paused = false;
     const sorted = [...all].sort((a, b) => {
       if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
       if (a.lives !== b.lives) return b.lives - a.lives;
@@ -550,7 +688,10 @@ export class GameEngine {
       name: p.name,
       avatar: p.avatar,
       lives: p.lives,
-      survivalSec: Math.round((p.eliminated ? (p.eliminatedAtSec ?? this.playElapsedSec) : this.playElapsedSec) * 10) / 10,
+      survivalSec:
+        Math.round(
+          (p.eliminated ? (p.eliminatedAtSec ?? this.playElapsedSec) : this.playElapsedSec) * 10
+        ) / 10,
       isBot: p.isBot,
       rank: idx + 1,
     }));
@@ -576,7 +717,8 @@ export class GameEngine {
       id,
       name,
       avatar,
-      lives: INITIAL_LIVES,
+      lives: this.options.startingLives,
+      maxLives: this.options.startingLives,
       ready,
       isBot,
       angle: 0,
@@ -614,11 +756,16 @@ export class GameEngine {
 
     this.cb.onStateRender({
       status: this.status,
+      paused: this.paused,
       round: this.round,
       countdownSecondsLeft: Math.max(0, Math.ceil(this.countdownRemainingSec)),
       speedMultiplier: Math.round((this.currentSpeed / 0.78) * 10) / 10,
       reverseWarningActive: this.reversePhase === 'warning',
       direction: this.direction,
+      lowBarEnabled: this.options.barMode !== 'high_only',
+      highBarEnabled: this.options.barMode !== 'low_only',
+      maxLives: this.options.startingLives,
+      options: { ...this.options },
       players,
       podium: this.podium,
     });

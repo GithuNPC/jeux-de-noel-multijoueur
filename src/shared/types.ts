@@ -156,8 +156,29 @@ export interface RoomMeta {
   winnerId: string | null;
   winnerName: string | null;
   round: number;
+  maxLives?: number;
   updatedAt: number;
 }
+
+export type DifficultyId = 'chill' | 'normal' | 'turbo';
+export type BarModeId = 'both' | 'low_only' | 'high_only' | 'chaos';
+export type BotSkillId = 'easy' | 'medium' | 'pro';
+
+export interface GameOptions {
+  difficulty: DifficultyId;
+  startingLives: 1 | 3 | 5;
+  barMode: BarModeId;
+  reversalsEnabled: boolean;
+  botSkill: BotSkillId;
+}
+
+export const DEFAULT_GAME_OPTIONS: GameOptions = {
+  difficulty: 'normal',
+  startingLives: 3,
+  barMode: 'both',
+  reversalsEnabled: true,
+  botSkill: 'medium',
+};
 
 export const MAX_PLAYERS = 20;
 export const INITIAL_LIVES = 3;

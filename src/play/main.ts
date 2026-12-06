@@ -155,8 +155,9 @@ function bootRoomSession(roomId: string): void {
   };
 
   const renderHeartsHtml = (lives: number): string => {
+    const maxLives = Math.max(lives, lastMeta?.maxLives ?? INITIAL_LIVES);
     let html = '';
-    for (let i = 0; i < INITIAL_LIVES; i += 1) {
+    for (let i = 0; i < maxLives; i += 1) {
       const alive = i < lives;
       html += `<span class="${alive ? 'heart-alive' : 'heart-lost'}">❤️</span>`;
     }
@@ -742,6 +743,15 @@ function bootRoomSession(roomId: string): void {
     }
     currentLives = player.lives;
     isReady = player.ready;
+    const readyBtn = document.getElementById('ready-btn');
+    const readyStatus = document.getElementById('ready-status');
+    if (readyBtn && readyStatus) {
+      readyBtn.classList.toggle('is-ready', isReady);
+      readyBtn.textContent = isReady ? '✅ PRÊT ! (Annuler)' : 'JE SUIS PRÊT !';
+      readyStatus.textContent = isReady
+        ? 'Super ! En attente du départ automatique...'
+        : 'Personnalise ton avatar puis appuie sur JE SUIS PRÊT !';
+    }
     const heartsEl = document.getElementById('hud-hearts');
     if (heartsEl) {
       heartsEl.innerHTML = renderHeartsHtml(currentLives);

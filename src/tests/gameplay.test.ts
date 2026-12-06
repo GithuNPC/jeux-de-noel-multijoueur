@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  GameEngine,
   POLE_OCCLUSION_CENTER,
   POLE_OCCLUSION_HALF_RAD,
   angularDistance,
@@ -11,14 +12,18 @@ import {
 } from '../host/gameEngine';
 import { ControllerInputStateMachine, type TimerAdapter } from '../play/controller';
 import { renderCartoonAvatarSvg } from '../shared/avatarSvg';
+import type { RoomTransport } from '../shared/transport';
 import {
   DUCK_MIN_DURATION_MS,
   INVINCIBILITY_MS,
   JUMP_COOLDOWN_MS,
   JUMP_DURATION_MS,
+  createDefaultAvatar,
   normalizeAvatarConfig,
   randomizeAvatarConfig,
   type PlayerAction,
+  type PlayersMap,
+  type RoomMeta,
 } from '../shared/types';
 
 function createFakeClock(): {
@@ -247,5 +252,107 @@ describe('Personnalisation avancée des avatars', () => {
     });
     expect(svg).toContain('<svg');
     expect(svg).toContain('#38bdf8');
+  });
+});
+
+function createMockEngine(): {
+  engine: GameEngine;
+  lastMeta: () => Partial<RoomMeta> | null;
+  triggerRemote: (players: PlayersMap) => void;
+} {
+  let metaState: Partial<RoomMeta> | null = null;
+  let remotePlayers: PlayersMap = {};
+  const transport: RoomTransport = {
+    mode: 'local',
+    initRoom: async () => {},
+    subscribePlayers: () => () => {},
+    subscribeMeta: () => () => {},
+    updateMeta: async (_r, patch) => {
+      metaState = { ...(metaState ?? {}), ...patch };
+    },
+    updatePlayerFields: async (_r, pid, patch) => {
+      if (remotePlayers[pid]) {
+        remotePlayers[pid] = { ...remotePlayers[pid], ...patch };
+      }
+    },
+    resetAllPlayersForReplay: async () => {},
+    removePlayer: async () => {},
+    joinOrUpdatePlayer: async () => {},
+    setPlayerAction: async () => {},
+    setPlayerReady: async () => {},
+    subscribeSinglePlayer: () => () => {},
+  };
+
+  const engine = new GameEngine('TEST', transport, {
+    onStateRender: () => {},
+    onCountdownTick: () => {},
+    onGameStart: () => {},
+    onReverseWarning: () => {},
+    onPlayerHit: () => {},
+    onPlayerEliminated: () => {},
+    onGameFinished: () => {},
+    onPlayerJoined: () => {},
+    onPlayerReady: () => {},
+  });
+
+  return {
+    engine,
+    lastMeta: () => metaState,
+    triggerRemote: (players) => {
+      remotePlayers = players;
+      engine.applyRemotePlayers(remotePlayers);
+    },
+  };
+}
+
+describe('Retour au salon et options TV Host', () => {
+  it('reste au salon après addDemoBots et après returnToLobby avec des bots', () => {
+    const { engine, triggerRemote, lastMeta } = createMockEngine();
+
+    engine.addDemoBots(4);
+    expect(engine.getStatus()).toBe('lobby');
+
+    engine.forceStart();
+    expect(engine.getStatus()).toBe('countdown');
+
+    engine.returnToLobby();
+    expect(engine.getStatus()).toBe('lobby');
+    expect(lastMeta()?.status).toBe('lobby');
+
+    // Même si un événement transport rappelle applyRemotePlayers, le jeu reste au salon
+    triggerRemote({});
+    expect(engine.getStatus()).toBe('lobby');
+  });
+
+  it('lance le compte à rebours auto uniquement avec au moins 1 humain prêt et applique les options', () => {
+    const { engine, triggerRemote } = createMockEngine();
+    engine.updateOptions({ startingLives: 5, barMode: 'low_only', difficulty: 'turbo' });
+
+    engine.addDemoBot();
+    expect(engine.getStatus()).toBe('lobby');
+
+    triggerRemote({
+      p1: {
+        name: 'Léa',
+        avatar: createDefaultAvatar(0),
+        ready: true,
+        lives: 3,
+        action: 'idle',
+        timestamp: 1,
+      },
+    });
+    expect(engine.getStatus()).toBe('countdown');
+    expect(engine.getBarAngles().lowVisible).toBe(true);
+    expect(engine.getBarAngles().highVisible).toBe(false);
+    expect(engine.getVisualPlayers()[0].lives).toBe(5);
+
+    expect(engine.togglePause()).toBe(true);
+    expect(engine.isPaused()).toBe(true);
+
+    engine.returnToLobby();
+    expect(engine.getStatus()).toBe('lobby');
+    expect(engine.isPaused()).toBe(false);
+    engine.removeAllBots();
+    expect(engine.getVisualPlayers()).toHaveLength(1);
   });
 });

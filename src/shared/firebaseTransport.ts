@@ -91,12 +91,16 @@ export class FirebaseRoomTransport implements RoomTransport {
     });
   }
 
-  async resetAllPlayersForReplay(roomId: string, playerIds: string[]): Promise<void> {
+  async resetAllPlayersForReplay(
+    roomId: string,
+    playerIds: string[],
+    startingLives = INITIAL_LIVES
+  ): Promise<void> {
     if (playerIds.length === 0) return;
     const updates: Record<string, unknown> = {};
     const now = Date.now();
     for (const pid of playerIds) {
-      updates[`rooms/${roomId}/players/${pid}/lives`] = INITIAL_LIVES;
+      updates[`rooms/${roomId}/players/${pid}/lives`] = startingLives;
       updates[`rooms/${roomId}/players/${pid}/action`] = 'idle';
       updates[`rooms/${roomId}/players/${pid}/ready`] = true;
       updates[`rooms/${roomId}/players/${pid}/timestamp`] = now;

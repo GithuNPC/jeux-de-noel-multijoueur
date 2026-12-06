@@ -437,8 +437,12 @@ export class RinkScene {
     elapsedSec: number,
     lowBarAngle: number,
     highBarAngle: number,
-    reverseWarningActive: boolean
+    reverseWarningActive: boolean,
+    lowBarVisible = true,
+    highBarVisible = true
   ): void {
+    this.lowBarPivot.visible = lowBarVisible;
+    this.highBarPivot.visible = highBarVisible;
     this.lowBarPivot.rotation.y = -lowBarAngle;
     this.highBarPivot.rotation.y = -highBarAngle;
 

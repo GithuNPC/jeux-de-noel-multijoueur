@@ -1,6 +1,6 @@
 import './style.css';
 import { createRoomTransport } from '../shared/transport';
-import { generateRoomCode, sanitizeRoomCode } from '../shared/types';
+import { DEFAULT_GAME_OPTIONS, generateRoomCode, sanitizeRoomCode } from '../shared/types';
 import { ChristmasAudioEngine } from './audio';
 import { Avatars3DManager } from './avatars3d';
 import { GameEngine, type GameSnapshot } from './gameEngine';
@@ -33,11 +33,16 @@ void loadHostModels().then((lib) => {
 
 let latestSnapshot: GameSnapshot = {
   status: 'lobby',
+  paused: false,
   round: 0,
   countdownSecondsLeft: 0,
   speedMultiplier: 1,
   reverseWarningActive: false,
   direction: 1,
+  lowBarEnabled: true,
+  highBarEnabled: true,
+  maxLives: DEFAULT_GAME_OPTIONS.startingLives,
+  options: { ...DEFAULT_GAME_OPTIONS },
   players: [],
   podium: [],
 };
@@ -45,9 +50,12 @@ let latestSnapshot: GameSnapshot = {
 const ui = new HostUi(roomId, transport.mode, {
   onAddBot: () => engine.addDemoBot(),
   onAddFourBots: () => engine.addDemoBots(4),
+  onRemoveBots: () => engine.removeAllBots(),
   onForceStart: () => engine.forceStart(),
   onReplaySamePlayers: () => engine.replayWithSamePlayers(),
   onReturnLobby: () => engine.returnToLobby(),
+  onTogglePause: () => engine.togglePause(),
+  onUpdateOptions: (patch) => engine.updateOptions(patch),
   onToggleMusic: () => {
     audio.setMusicEnabled(!audio.isMusicEnabled());
     return audio.isMusicEnabled();
@@ -100,12 +108,22 @@ let elapsedSec = 0;
 function animate(nowMs: number): void {
   const dt = Math.min(0.08, (nowMs - lastFrameMs) / 1000);
   lastFrameMs = nowMs;
-  elapsedSec += dt;
+  if (!latestSnapshot.paused) {
+    elapsedSec += dt;
+  }
 
   engine.step(dt);
   const bars = engine.getBarAngles();
   avatars3d.sync(engine.getVisualPlayers(), elapsedSec);
-  rinkScene.update(dt, elapsedSec, bars.low, bars.high, bars.reverseWarning);
+  rinkScene.update(
+    dt,
+    elapsedSec,
+    bars.low,
+    bars.high,
+    bars.reverseWarning,
+    bars.lowVisible,
+    bars.highVisible
+  );
 
   requestAnimationFrame(animate);
 }

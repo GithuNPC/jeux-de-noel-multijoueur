@@ -155,7 +155,11 @@ export class LocalRoomTransport implements RoomTransport {
     this.commit(roomId, state);
   }
 
-  async resetAllPlayersForReplay(roomId: string, playerIds: string[]): Promise<void> {
+  async resetAllPlayersForReplay(
+    roomId: string,
+    playerIds: string[],
+    startingLives = INITIAL_LIVES
+  ): Promise<void> {
     const state = readState(roomId);
     const now = Date.now();
     for (const pid of playerIds) {
@@ -163,7 +167,7 @@ export class LocalRoomTransport implements RoomTransport {
       if (!current) continue;
       state.players[pid] = {
         ...current,
-        lives: INITIAL_LIVES,
+        lives: startingLives,
         action: 'idle',
         ready: true,
         timestamp: now,
