@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  POLE_OCCLUSION_CENTER,
+  POLE_OCCLUSION_HALF_RAD,
   angularDistance,
   computeDynamicSafeGap,
   computeHighBarAngle,
   computeJumpHeight,
+  computePlayerRingAngles,
   evaluateBarCollision,
 } from '../host/gameEngine';
 import { ControllerInputStateMachine, type TimerAdapter } from '../play/controller';
@@ -201,5 +204,19 @@ describe('Collisions, invincibilité et élimination', () => {
     expect(fatal.newLives).toBe(0);
     expect(fatal.eliminatedNow).toBe(true);
     expect(fatal.newInvincibleMs).toBe(0);
+  });
+});
+
+describe('Placement des joueurs hors zone cachée derrière le poteau', () => {
+  it('exclut la zone derrière le poteau central pour 1 à 20 joueurs', () => {
+    for (let count = 1; count <= 20; count += 1) {
+      const angles = computePlayerRingAngles(count);
+      expect(angles).toHaveLength(count);
+      for (const a of angles) {
+        expect(angularDistance(a, POLE_OCCLUSION_CENTER)).toBeGreaterThanOrEqual(
+          POLE_OCCLUSION_HALF_RAD - 1e-6
+        );
+      }
+    }
   });
 });

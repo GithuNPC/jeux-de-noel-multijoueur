@@ -15,6 +15,22 @@ import type { AvatarVisualState } from './avatars3d';
 
 const TAU = Math.PI * 2;
 const HIT_WINDOW_RAD = 0.16;
+export const POLE_OCCLUSION_CENTER = 1.5 * Math.PI;
+export const POLE_OCCLUSION_HALF_RAD = 0.52;
+
+export function computePlayerRingAngles(count: number): number[] {
+  if (count <= 0) return [];
+  if (count === 1) return [0.5 * Math.PI];
+
+  const usableArc = TAU - 2 * POLE_OCCLUSION_HALF_RAD;
+  const start = POLE_OCCLUSION_CENTER + POLE_OCCLUSION_HALF_RAD;
+  const step = usableArc / count;
+  const angles: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    angles.push(normalizeAngle(start + step * (i + 0.5)));
+  }
+  return angles;
+}
 
 export function normalizeAngle(angle: number): number {
   const m = angle % TAU;
@@ -580,8 +596,9 @@ export class GameEngine {
     const list = Array.from(this.playersMap.values());
     const n = list.length;
     if (n === 0) return;
+    const angles = computePlayerRingAngles(n);
     list.forEach((p, idx) => {
-      const a = (idx / n) * TAU;
+      const a = angles[idx];
       p.angle = a;
       p.spectatorAngle = normalizeAngle(a + 0.12);
     });

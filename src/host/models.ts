@@ -2,7 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CharacterId } from '../shared/types';
 
-export type DecorModelKey = 'chalet' | 'pine_tree' | 'snowman_prop' | 'candy_pole' | 'fence_post';
+export type DecorModelKey =
+  | 'chalet'
+  | 'pine_tree'
+  | 'snowman_prop'
+  | 'candy_pole'
+  | 'fence_post'
+  | 'lamppost'
+  | 'gift_cluster';
 
 export interface HostModelLibrary {
   decor: Partial<Record<DecorModelKey, THREE.Group>>;
@@ -15,6 +22,8 @@ const DECOR_PATHS: Record<DecorModelKey, string> = {
   snowman_prop: '/models/snowman_prop.glb',
   candy_pole: '/models/candy_pole.glb',
   fence_post: '/models/fence_post.glb',
+  lamppost: '/models/lamppost.glb',
+  gift_cluster: '/models/gift_cluster.glb',
 };
 
 const AVATAR_PATHS: Record<CharacterId, string> = {

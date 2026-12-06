@@ -21,6 +21,7 @@ export interface AvatarVisualState {
 interface AvatarRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
+  groundShadow: THREE.Mesh;
   leftArm: THREE.Object3D | null;
   rightArm: THREE.Object3D | null;
   isGlbRig: boolean;
@@ -376,6 +377,13 @@ export class Avatars3DManager {
       rig.root.position.set(x, p.jumpHeight + arcBoost + cheerHop, z);
       rig.root.rotation.y = Math.atan2(-x, -z);
 
+      // Ombre glacée ancrée au sol (y ≈ 0.03) pour lire la hauteur de saut
+      const heightOffset = p.jumpHeight + arcBoost + cheerHop;
+      rig.groundShadow.position.y = -heightOffset + 0.03;
+      const shadowScale = Math.max(0.45, 1 - heightOffset * 0.22);
+      rig.groundShadow.scale.setScalar(shadowScale);
+      rig.groundShadow.visible = !p.eliminated || p.eliminationProgress >= 1;
+
       const squashY = p.duckAmount > 0 ? 1 - p.duckAmount * 0.48 : 1 + p.jumpHeight * 0.05;
       const squashXZ = p.duckAmount > 0 ? 1 + p.duckAmount * 0.22 : 1 - p.jumpHeight * 0.025;
       rig.bodyPivot.scale.set(squashXZ, squashY, squashXZ);
@@ -441,6 +449,19 @@ export class Avatars3DManager {
 
     root.add(bodyPivot);
 
+    const groundShadow = new THREE.Mesh(
+      new THREE.CircleGeometry(0.44, 18),
+      new THREE.MeshBasicMaterial({
+        color: 0x07142b,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      })
+    );
+    groundShadow.rotation.x = -Math.PI / 2;
+    groundShadow.position.y = 0.03;
+    root.add(groundShadow);
+
     const canvas = document.createElement('canvas');
     canvas.width = 320;
     canvas.height = 112;
@@ -456,6 +477,7 @@ export class Avatars3DManager {
     return {
       root,
       bodyPivot,
+      groundShadow,
       leftArm,
       rightArm,
       isGlbRig,
