@@ -144,7 +144,10 @@ export class HostUi {
     }
 
     const sig = snapshot.players
-      .map((p) => `${p.id}:${p.name}:${p.ready}:${p.lives}:${p.eliminated}:${p.avatar.character}:${p.avatar.hatColor}:${p.avatar.scarfColor}`)
+      .map(
+        (p) =>
+          `${p.id}:${p.name}:${p.ready}:${p.lives}:${p.eliminated}:${JSON.stringify(p.avatar)}`
+      )
       .join('|');
 
     if (sig !== this.lastPlayersSignature) {

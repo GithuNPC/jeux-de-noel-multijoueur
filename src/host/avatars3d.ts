@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { INITIAL_LIVES, type AvatarConfig, type CharacterId } from '../shared/types';
+import {
+  INITIAL_LIVES,
+  normalizeAvatarConfig,
+  type AccessoryId,
+  type AvatarConfig,
+  type CharacterId,
+  type ExpressionId,
+  type HatStyle,
+  type TrailEffectId,
+} from '../shared/types';
 import { cloneAvatarModel, type HostModelLibrary } from './models';
 
 export interface AvatarVisualState {
@@ -22,6 +31,8 @@ interface AvatarRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
   groundShadow: THREE.Mesh;
+  auraRing: THREE.Mesh | null;
+  auraEffect: TrailEffectId;
   leftArm: THREE.Object3D | null;
   rightArm: THREE.Object3D | null;
   isGlbRig: boolean;
@@ -40,56 +51,35 @@ const WHITE_MAT = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0
 const DARK_MAT = new THREE.MeshStandardMaterial({ color: 0x1b263b, roughness: 0.5 });
 const GOLD_MAT = new THREE.MeshStandardMaterial({
   color: 0xffd166,
-  roughness: 0.3,
-  metalness: 0.35,
+  roughness: 0.22,
+  metalness: 0.78,
 });
 
 function buildProceduralCharacterBody(
   character: CharacterId,
-  hatHex: string,
-  scarfHex: string
+  avatar: AvatarConfig
 ): { bodyPivot: THREE.Group; leftArm: THREE.Mesh; rightArm: THREE.Mesh } {
   const pivot = new THREE.Group();
-  const hatMat = new THREE.MeshStandardMaterial({ color: hatHex, roughness: 0.45 });
-  const scarfMat = new THREE.MeshStandardMaterial({ color: scarfHex, roughness: 0.5 });
+  const hatMat = new THREE.MeshStandardMaterial({ color: avatar.hatColor, roughness: 0.45 });
+  const scarfMat = new THREE.MeshStandardMaterial({ color: avatar.scarfColor, roughness: 0.5 });
+  const torsoMat = new THREE.MeshStandardMaterial({ color: avatar.outfitColor, roughness: 0.52 });
 
-  let torsoColor = 0x2a9d8f;
   let headMat: THREE.Material = SKIN_MAT;
-
-  switch (character) {
-    case 'elf':
-      torsoColor = 0x2d9b42;
-      break;
-    case 'santa':
-      torsoColor = 0xd90429;
-      break;
-    case 'reindeer':
-      torsoColor = 0x8b5e34;
-      headMat = new THREE.MeshStandardMaterial({ color: 0xa47148, roughness: 0.6 });
-      break;
-    case 'gingerbread':
-      torsoColor = 0xb5652d;
-      headMat = new THREE.MeshStandardMaterial({ color: 0xb5652d, roughness: 0.65 });
-      break;
-    case 'snowman':
-      torsoColor = 0xf4f9ff;
-      headMat = new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.5 });
-      break;
-    case 'penguin':
-      torsoColor = 0x1d2d44;
-      headMat = new THREE.MeshStandardMaterial({ color: 0x1d2d44, roughness: 0.45 });
-      break;
+  if (character === 'reindeer') {
+    headMat = new THREE.MeshStandardMaterial({ color: 0xa47148, roughness: 0.6 });
+  } else if (character === 'gingerbread') {
+    headMat = new THREE.MeshStandardMaterial({ color: 0xb5652d, roughness: 0.65 });
+  } else if (character === 'snowman') {
+    headMat = new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.5 });
+  } else if (character === 'penguin') {
+    headMat = new THREE.MeshStandardMaterial({ color: 0x1d2d44, roughness: 0.45 });
   }
-
-  const torsoMat = new THREE.MeshStandardMaterial({ color: torsoColor, roughness: 0.55 });
 
   const skateGeo = new THREE.BoxGeometry(0.16, 0.1, 0.3);
   const leftSkate = new THREE.Mesh(skateGeo, DARK_MAT);
   leftSkate.position.set(-0.16, 0.05, 0.04);
-  leftSkate.castShadow = true;
   const rightSkate = new THREE.Mesh(skateGeo, DARK_MAT);
   rightSkate.position.set(0.16, 0.05, 0.04);
-  rightSkate.castShadow = true;
   pivot.add(leftSkate, rightSkate);
 
   const torsoGeo =
@@ -99,150 +89,260 @@ function buildProceduralCharacterBody(
   const torso = new THREE.Mesh(torsoGeo, torsoMat);
   torso.position.y = character === 'snowman' ? 0.46 : 0.48;
   torso.castShadow = true;
-  torso.receiveShadow = true;
   pivot.add(torso);
-
-  if (character === 'penguin') {
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 12), WHITE_MAT);
-    belly.scale.set(0.9, 1.15, 0.55);
-    belly.position.set(0, 0.46, 0.19);
-    pivot.add(belly);
-  } else if (character === 'santa') {
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.34, 0.12, 16), DARK_MAT);
-    belt.position.y = 0.38;
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.08), GOLD_MAT);
-    buckle.position.set(0, 0.38, 0.32);
-    pivot.add(belt, buckle);
-  } else if (character === 'gingerbread' || character === 'snowman') {
-    const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), DARK_MAT);
-    b1.position.set(0, 0.55, 0.34);
-    const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), DARK_MAT);
-    b2.position.set(0, 0.39, 0.35);
-    pivot.add(b1, b2);
-  }
 
   const armGeo = new THREE.CapsuleGeometry(0.08, 0.32, 6, 8);
   const leftArm = new THREE.Mesh(armGeo, torsoMat);
   leftArm.position.set(-0.38, 0.62, 0);
   leftArm.rotation.z = 0.45;
-  leftArm.castShadow = true;
-
   const rightArm = new THREE.Mesh(armGeo, torsoMat);
   rightArm.position.set(0.38, 0.62, 0);
   rightArm.rotation.z = -0.45;
-  rightArm.castShadow = true;
   pivot.add(leftArm, rightArm);
 
   const scarfRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 10, 18), scarfMat);
   scarfRing.rotation.x = Math.PI / 2;
   scarfRing.position.y = 0.84;
-  scarfRing.castShadow = true;
-  const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.32, 0.06), scarfMat);
-  scarfTail.position.set(0.16, 0.68, 0.24);
-  scarfTail.rotation.z = -0.25;
-  pivot.add(scarfRing, scarfTail);
+  pivot.add(scarfRing);
 
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 16), headMat);
   head.position.y = 1.15;
   head.castShadow = true;
   pivot.add(head);
 
-  const eyeGeo = new THREE.SphereGeometry(0.042, 10, 8);
-  const leftEye = new THREE.Mesh(eyeGeo, DARK_MAT);
-  leftEye.position.set(-0.11, 1.2, 0.28);
-  const rightEye = new THREE.Mesh(eyeGeo, DARK_MAT);
-  rightEye.position.set(0.11, 1.2, 0.28);
-  pivot.add(leftEye, rightEye);
-
-  if (character === 'santa') {
-    const beard = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 12), WHITE_MAT);
-    beard.scale.set(1.05, 0.88, 0.75);
-    beard.position.set(0, 1.0, 0.16);
-    const nose = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 10, 8),
-      new THREE.MeshStandardMaterial({ color: 0xff5964, roughness: 0.4 })
-    );
-    nose.position.set(0, 1.13, 0.32);
-    pivot.add(beard, nose);
-  } else if (character === 'reindeer') {
-    const snout = new THREE.Mesh(
-      new THREE.SphereGeometry(0.14, 12, 10),
-      new THREE.MeshStandardMaterial({ color: 0xe6ccb2, roughness: 0.6 })
-    );
-    snout.scale.set(1.2, 0.85, 0.9);
-    snout.position.set(0, 1.08, 0.26);
-    const redNose = new THREE.Mesh(
-      new THREE.SphereGeometry(0.068, 12, 10),
-      new THREE.MeshStandardMaterial({
-        color: 0xef233c,
-        emissive: 0xd90429,
-        emissiveIntensity: 0.45,
-        roughness: 0.25,
-      })
-    );
-    redNose.position.set(0, 1.12, 0.37);
-    const antlerMat = new THREE.MeshStandardMaterial({ color: 0x582f0e, roughness: 0.7 });
-    const leftAntler = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.34, 8), antlerMat);
-    leftAntler.position.set(-0.2, 1.48, 0);
-    leftAntler.rotation.z = 0.42;
-    const rightAntler = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.34, 8), antlerMat);
-    rightAntler.position.set(0.2, 1.48, 0);
-    rightAntler.rotation.z = -0.42;
-    pivot.add(snout, redNose, leftAntler, rightAntler);
-  } else if (character === 'snowman') {
-    const carrot = new THREE.Mesh(
-      new THREE.ConeGeometry(0.05, 0.22, 10),
-      new THREE.MeshStandardMaterial({ color: 0xfb8500, roughness: 0.5 })
-    );
-    carrot.rotation.x = Math.PI / 2;
-    carrot.position.set(0, 1.13, 0.38);
-    pivot.add(carrot);
-  } else if (character === 'penguin') {
-    const facePatch = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 12), WHITE_MAT);
-    facePatch.scale.set(0.95, 0.92, 0.5);
-    facePatch.position.set(0, 1.13, 0.18);
-    const beak = new THREE.Mesh(
-      new THREE.ConeGeometry(0.075, 0.16, 10),
-      new THREE.MeshStandardMaterial({ color: 0xffb703, roughness: 0.4 })
-    );
-    beak.rotation.x = Math.PI / 2;
-    beak.position.set(0, 1.11, 0.34);
-    pivot.add(facePatch, beak);
-  } else if (character === 'elf') {
-    const earGeo = new THREE.ConeGeometry(0.06, 0.2, 8);
-    const leftEar = new THREE.Mesh(earGeo, SKIN_MAT);
-    leftEar.position.set(-0.34, 1.18, 0);
-    leftEar.rotation.z = Math.PI / 2.2;
-    const rightEar = new THREE.Mesh(earGeo, SKIN_MAT);
-    rightEar.position.set(0.34, 1.18, 0);
-    rightEar.rotation.z = -Math.PI / 2.2;
-    pivot.add(leftEar, rightEar);
-  }
-
-  if (character === 'snowman') {
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 16), hatMat);
-    brim.position.y = 1.43;
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.32, 16), hatMat);
-    crown.position.y = 1.59;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.245, 0.06, 16), GOLD_MAT);
-    band.position.y = 1.48;
-    pivot.add(brim, crown, band);
-  } else {
+  if (avatar.hatStyle === 'classic') {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.065, 10, 18), WHITE_MAT);
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 1.38;
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.48, 16), hatMat);
     cone.position.set(0, 1.61, -0.02);
     cone.rotation.x = -0.14;
-    const pom = new THREE.Mesh(
-      new THREE.SphereGeometry(0.075, 10, 8),
-      character === 'elf' ? GOLD_MAT : WHITE_MAT
-    );
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), WHITE_MAT);
     pom.position.set(0, 1.84, -0.06);
     pivot.add(rim, cone, pom);
   }
 
   return { bodyPivot: pivot, leftArm, rightArm };
+}
+
+function buildModularHat(hatStyle: HatStyle, hatHex: string): THREE.Group | null {
+  if (hatStyle === 'classic' || hatStyle === 'none') return null;
+  const g = new THREE.Group();
+  const hatMat = new THREE.MeshStandardMaterial({ color: hatHex, roughness: 0.38 });
+
+  switch (hatStyle) {
+    case 'tophat': {
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.06, 20), hatMat);
+      brim.position.y = 1.46;
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.27, 0.36, 20), hatMat);
+      crown.position.y = 1.65;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.272, 0.272, 0.07, 20), GOLD_MAT);
+      band.position.y = 1.52;
+      g.add(brim, crown, band);
+      break;
+    }
+    case 'crown': {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.14, 16), GOLD_MAT);
+      base.position.y = 1.49;
+      g.add(base);
+      const gemColors = [0xef233c, 0x3a86ff, 0x06d6a0, 0xf15bb5, 0xffbe0b];
+      for (let i = 0; i < 5; i += 1) {
+        const a = (i / 5) * Math.PI * 2;
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.22, 6), GOLD_MAT);
+        spike.position.set(Math.cos(a) * 0.23, 1.65, Math.sin(a) * 0.23);
+        const gem = new THREE.Mesh(
+          new THREE.SphereGeometry(0.036, 8, 8),
+          new THREE.MeshStandardMaterial({
+            color: gemColors[i],
+            emissive: gemColors[i],
+            emissiveIntensity: 1.2,
+          })
+        );
+        gem.position.set(Math.cos(a) * 0.27, 1.5, Math.sin(a) * 0.27);
+        g.add(spike, gem);
+      }
+      break;
+    }
+    case 'antlers': {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.04, 8, 18, Math.PI), hatMat);
+      band.position.set(0, 1.32, 0);
+      const antlerMat = new THREE.MeshStandardMaterial({ color: 0x582f0e, roughness: 0.72 });
+      const bellMat = new THREE.MeshStandardMaterial({
+        color: 0xffd166,
+        emissive: 0xffb703,
+        emissiveIntensity: 0.6,
+        metalness: 0.8,
+        roughness: 0.2,
+      });
+      for (const sx of [-0.22, 0.22]) {
+        const sign = sx < 0 ? -1 : 1;
+        const main = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.035, 0.42, 8), antlerMat);
+        main.position.set(sx, 1.62, 0);
+        main.rotation.z = sign * -0.38;
+        const sub = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.2, 8), antlerMat);
+        sub.position.set(sx + sign * 0.08, 1.7, 0);
+        sub.rotation.z = sign * 0.35;
+        const bell = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), bellMat);
+        bell.position.set(sx * 0.85, 1.46, 0.14);
+        g.add(main, sub, bell);
+      }
+      g.add(band);
+      break;
+    }
+    case 'beanie': {
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.075, 10, 18), WHITE_MAT);
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.y = 1.38;
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.305, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        hatMat
+      );
+      dome.position.y = 1.38;
+      const pom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), WHITE_MAT);
+      pom.position.y = 1.72;
+      g.add(cuff, dome, pom);
+      break;
+    }
+  }
+  return g;
+}
+
+function buildModularAccessory(accessory: AccessoryId): THREE.Group | null {
+  if (accessory === 'none') return null;
+  const g = new THREE.Group();
+
+  switch (accessory) {
+    case 'shades': {
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        metalness: 0.7,
+        roughness: 0.15,
+      });
+      const visorMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x00b4d8,
+        emissiveIntensity: 0.9,
+        roughness: 0.08,
+        metalness: 0.6,
+      });
+      const leftLens = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.07), visorMat);
+      leftLens.position.set(-0.11, 1.22, 0.32);
+      const rightLens = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.07), visorMat);
+      rightLens.position.set(0.11, 1.22, 0.32);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.06), frameMat);
+      bridge.position.set(0, 1.23, 0.32);
+      g.add(leftLens, rightLens, bridge);
+      break;
+    }
+    case 'glasses': {
+      const leftRing = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.015, 8, 16), GOLD_MAT);
+      leftRing.position.set(-0.11, 1.22, 0.32);
+      const rightRing = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.015, 8, 16), GOLD_MAT);
+      rightRing.position.set(0.11, 1.22, 0.32);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.016, 0.02), GOLD_MAT);
+      bridge.position.set(0, 1.22, 0.32);
+      g.add(leftRing, rightRing, bridge);
+      break;
+    }
+    case 'mustache': {
+      const musMat = new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.75 });
+      const left = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.08, 6, 8), musMat);
+      left.position.set(-0.07, 1.07, 0.33);
+      left.rotation.z = 1.2;
+      const right = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.08, 6, 8), musMat);
+      right.position.set(0.07, 1.07, 0.33);
+      right.rotation.z = -1.2;
+      g.add(left, right);
+      break;
+    }
+    case 'bowtie': {
+      const bowMat = new THREE.MeshStandardMaterial({ color: 0xef233c, roughness: 0.35 });
+      const left = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.13, 6), bowMat);
+      left.rotation.z = -Math.PI / 2;
+      left.position.set(-0.07, 0.85, 0.32);
+      const right = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.13, 6), bowMat);
+      right.rotation.z = Math.PI / 2;
+      right.position.set(0.07, 0.85, 0.32);
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), GOLD_MAT);
+      knot.position.set(0, 0.85, 0.33);
+      g.add(left, right, knot);
+      break;
+    }
+    case 'halo': {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.24, 0.035, 10, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0xffd166,
+          emissive: 0xffbe0b,
+          emissiveIntensity: 2.8,
+          roughness: 0.15,
+        })
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(0, 2.04, 0);
+      g.add(halo);
+      break;
+    }
+  }
+  return g;
+}
+
+function buildExpressionOverlay(expression: ExpressionId): THREE.Group | null {
+  if (expression === 'happy') return null;
+  const g = new THREE.Group();
+  const browMat = new THREE.MeshStandardMaterial({ color: 0x1b263b, roughness: 0.5 });
+
+  if (expression === 'determined') {
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.03), browMat);
+    lb.position.set(-0.11, 1.31, 0.30);
+    lb.rotation.z = -0.34;
+    const rb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.03), browMat);
+    rb.position.set(0.11, 1.31, 0.30);
+    rb.rotation.z = 0.34;
+    g.add(lb, rb);
+  } else if (expression === 'surprised') {
+    const o = new THREE.Mesh(
+      new THREE.TorusGeometry(0.045, 0.015, 8, 14),
+      new THREE.MeshStandardMaterial({ color: 0xd90429, roughness: 0.4 })
+    );
+    o.position.set(0, 1.05, 0.32);
+    g.add(o);
+  } else if (expression === 'wink') {
+    const patch = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.04), browMat);
+    patch.position.set(0.12, 1.24, 0.31);
+    g.add(patch);
+  } else if (expression === 'cool') {
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.024, 0.03), browMat);
+    lb.position.set(-0.11, 1.30, 0.30);
+    const rb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.024, 0.03), browMat);
+    rb.position.set(0.11, 1.31, 0.30);
+    rb.rotation.z = 0.18;
+    g.add(lb, rb);
+  }
+
+  return g;
+}
+
+function buildTrailAuraMesh(effect: TrailEffectId): THREE.Mesh | null {
+  if (effect === 'none') return null;
+
+  let color = 0x72efdd;
+  if (effect === 'gold') color = 0xffd166;
+  else if (effect === 'rainbow') color = 0xff4d6d;
+  else if (effect === 'fire') color = 0xfb5607;
+
+  const mat = new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: 2.1,
+    transparent: true,
+    opacity: 0.85,
+    roughness: 0.2,
+  });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.042, 8, 28), mat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.04;
+  return ring;
 }
 
 function drawLabelCanvas(
@@ -333,15 +433,26 @@ export class Avatars3DManager {
     }
 
     for (const p of players) {
-      const sig = `${this.libVersion}|${p.avatar.character}|${p.avatar.hatColor}|${p.avatar.scarfColor}`;
-      let rig = this.rigs.get(p.id);
+      const av = normalizeAvatarConfig(p.avatar);
+      const sig = [
+        this.libVersion,
+        av.character,
+        av.hatStyle,
+        av.accessory,
+        av.expression,
+        av.outfitColor,
+        av.hatColor,
+        av.scarfColor,
+        av.trailEffect,
+      ].join('|');
 
+      let rig = this.rigs.get(p.id);
       if (!rig || rig.signature !== sig) {
         if (rig) {
           this.group.remove(rig.root);
           rig.labelTexture.dispose();
         }
-        rig = this.createRig(p, sig);
+        rig = this.createRig(p, av, sig);
         this.rigs.set(p.id, rig);
         this.group.add(rig.root);
       }
@@ -377,12 +488,24 @@ export class Avatars3DManager {
       rig.root.position.set(x, p.jumpHeight + arcBoost + cheerHop, z);
       rig.root.rotation.y = Math.atan2(-x, -z);
 
-      // Ombre glacée ancrée au sol (y ≈ 0.03) pour lire la hauteur de saut
       const heightOffset = p.jumpHeight + arcBoost + cheerHop;
       rig.groundShadow.position.y = -heightOffset + 0.03;
       const shadowScale = Math.max(0.45, 1 - heightOffset * 0.22);
       rig.groundShadow.scale.setScalar(shadowScale);
       rig.groundShadow.visible = !p.eliminated || p.eliminationProgress >= 1;
+
+      if (rig.auraRing) {
+        rig.auraRing.position.y = -heightOffset + 0.04;
+        rig.auraRing.visible = !p.eliminated;
+        const pulse = 1 + Math.sin(elapsedSec * 4.5 + angle) * 0.07;
+        rig.auraRing.scale.setScalar(pulse);
+        if (rig.auraEffect === 'rainbow') {
+          const mat = rig.auraRing.material as THREE.MeshStandardMaterial;
+          const hue = (elapsedSec * 0.35 + angle * 0.1) % 1;
+          mat.color.setHSL(hue, 0.9, 0.55);
+          mat.emissive.setHSL(hue, 0.95, 0.52);
+        }
+      }
 
       const squashY = p.duckAmount > 0 ? 1 - p.duckAmount * 0.48 : 1 + p.jumpHeight * 0.05;
       const squashXZ = p.duckAmount > 0 ? 1 + p.duckAmount * 0.22 : 1 - p.jumpHeight * 0.025;
@@ -415,21 +538,14 @@ export class Avatars3DManager {
     }
   }
 
-  private createRig(p: AvatarVisualState, signature: string): AvatarRig {
+  private createRig(p: AvatarVisualState, avatar: AvatarConfig, signature: string): AvatarRig {
     const root = new THREE.Group();
     let bodyPivot: THREE.Group;
     let leftArm: THREE.Object3D | null;
     let rightArm: THREE.Object3D | null;
     let isGlbRig = false;
 
-    const glbRig = this.modelLib
-      ? cloneAvatarModel(
-          this.modelLib,
-          p.avatar.character,
-          p.avatar.hatColor,
-          p.avatar.scarfColor
-        )
-      : null;
+    const glbRig = this.modelLib ? cloneAvatarModel(this.modelLib, avatar) : null;
 
     if (glbRig) {
       bodyPivot = glbRig.root;
@@ -437,15 +553,20 @@ export class Avatars3DManager {
       rightArm = glbRig.rightArm;
       isGlbRig = true;
     } else {
-      const proc = buildProceduralCharacterBody(
-        p.avatar.character,
-        p.avatar.hatColor,
-        p.avatar.scarfColor
-      );
+      const proc = buildProceduralCharacterBody(avatar.character, avatar);
       bodyPivot = proc.bodyPivot;
       leftArm = proc.leftArm;
       rightArm = proc.rightArm;
     }
+
+    const modHat = buildModularHat(avatar.hatStyle, avatar.hatColor);
+    if (modHat) bodyPivot.add(modHat);
+
+    const modAcc = buildModularAccessory(avatar.accessory);
+    if (modAcc) bodyPivot.add(modAcc);
+
+    const modExpr = buildExpressionOverlay(avatar.expression);
+    if (modExpr) bodyPivot.add(modExpr);
 
     root.add(bodyPivot);
 
@@ -462,6 +583,11 @@ export class Avatars3DManager {
     groundShadow.position.y = 0.03;
     root.add(groundShadow);
 
+    const auraRing = buildTrailAuraMesh(avatar.trailEffect);
+    if (auraRing) {
+      root.add(auraRing);
+    }
+
     const canvas = document.createElement('canvas');
     canvas.width = 320;
     canvas.height = 112;
@@ -470,7 +596,7 @@ export class Avatars3DManager {
     texture.colorSpace = THREE.SRGBColorSpace;
     const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.position.set(0, 2.42, 0);
+    sprite.position.set(0, 2.48, 0);
     sprite.scale.set(2.3, 0.8, 1);
     root.add(sprite);
 
@@ -478,6 +604,8 @@ export class Avatars3DManager {
       root,
       bodyPivot,
       groundShadow,
+      auraRing,
+      auraEffect: avatar.trailEffect,
       leftArm,
       rightArm,
       isGlbRig,

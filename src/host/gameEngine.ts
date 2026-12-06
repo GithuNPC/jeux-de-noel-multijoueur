@@ -4,7 +4,8 @@ import {
   INVINCIBILITY_MS,
   JUMP_DURATION_MS,
   MAX_PLAYERS,
-  createDefaultAvatar,
+  normalizeAvatarConfig,
+  randomizeAvatarConfig,
   type AvatarConfig,
   type PlayerAction,
   type PlayersMap,
@@ -226,10 +227,11 @@ export class GameEngine {
     }
 
     for (const [id, rec] of Object.entries(remote)) {
+      const normalizedAvatar = normalizeAvatarConfig(rec.avatar);
       const existing = this.playersMap.get(id);
       if (!existing) {
         if (this.playersMap.size >= MAX_PLAYERS) continue;
-        const created = this.createInternalPlayer(id, rec.name, rec.avatar, rec.ready, false);
+        const created = this.createInternalPlayer(id, rec.name, normalizedAvatar, rec.ready, false);
         created.lives = rec.lives;
         created.action = rec.action;
         this.playersMap.set(id, created);
@@ -238,7 +240,7 @@ export class GameEngine {
       } else {
         const becameReady = !existing.ready && rec.ready;
         existing.name = rec.name;
-        existing.avatar = rec.avatar;
+        existing.avatar = normalizedAvatar;
         existing.ready = rec.ready;
         // Pendant le lobby, on accepte lives ; pendant playing l'hôte est autoritaire sur lives
         if (this.status === 'lobby') {
@@ -265,7 +267,7 @@ export class GameEngine {
     this.botCounter += 1;
     const id = `bot_${this.botCounter}`;
     const name = `${BOT_NAMES[(this.botCounter - 1) % BOT_NAMES.length]} (Bot)`;
-    const avatar = createDefaultAvatar(this.botCounter - 1);
+    const avatar = randomizeAvatarConfig();
     const bot = this.createInternalPlayer(id, name, avatar, true, true);
     this.playersMap.set(id, bot);
     this.redistributeRingAngles();

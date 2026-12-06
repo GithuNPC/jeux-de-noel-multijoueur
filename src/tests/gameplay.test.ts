@@ -10,11 +10,14 @@ import {
   evaluateBarCollision,
 } from '../host/gameEngine';
 import { ControllerInputStateMachine, type TimerAdapter } from '../play/controller';
+import { renderCartoonAvatarSvg } from '../shared/avatarSvg';
 import {
   DUCK_MIN_DURATION_MS,
   INVINCIBILITY_MS,
   JUMP_COOLDOWN_MS,
   JUMP_DURATION_MS,
+  normalizeAvatarConfig,
+  randomizeAvatarConfig,
   type PlayerAction,
 } from '../shared/types';
 
@@ -218,5 +221,31 @@ describe('Placement des joueurs hors zone cachée derrière le poteau', () => {
         );
       }
     }
+  });
+});
+
+describe('Personnalisation avancée des avatars', () => {
+  it('normalise les anciens profils partiels et génère des looks aléatoires valides', () => {
+    const legacy = normalizeAvatarConfig({
+      character: 'santa',
+      hatColor: '#e63946',
+      scarfColor: '#2ec4b6',
+    });
+    expect(legacy.hatStyle).toBe('classic');
+    expect(legacy.accessory).toBe('none');
+    expect(legacy.expression).toBe('happy');
+    expect(legacy.trailEffect).toBe('none');
+    expect(legacy.outfitColor).toBe('#d90429');
+
+    const rnd = randomizeAvatarConfig();
+    const svg = renderCartoonAvatarSvg({
+      ...rnd,
+      hatStyle: 'crown',
+      accessory: 'shades',
+      expression: 'wink',
+      trailEffect: 'rainbow',
+    });
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('#38bdf8');
   });
 });

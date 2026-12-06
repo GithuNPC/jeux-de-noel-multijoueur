@@ -636,29 +636,29 @@ def build_avatar(char_id):
     blade_mat = make_material("Blade", (0.88, 0.94, 1.0), roughness=0.10, metallic=0.95)
 
     if char_id == "elf":
-        body_mat = make_material("Elf_Suit", (0.10, 0.62, 0.26), roughness=0.48)
+        body_mat = make_material("Mat_Outfit", (0.10, 0.62, 0.26), roughness=0.48, reuse=False)
         mitten_mat = make_material("Elf_Mitten", (0.92, 0.14, 0.22), roughness=0.5)
         head_mat = skin
     elif char_id == "santa":
-        body_mat = make_material("Santa_Suit", (0.88, 0.05, 0.14), roughness=0.46)
+        body_mat = make_material("Mat_Outfit", (0.88, 0.05, 0.14), roughness=0.46, reuse=False)
         mitten_mat = dark
         head_mat = skin
     elif char_id == "reindeer":
-        body_mat = make_material("Reindeer_Body", (0.56, 0.34, 0.18), roughness=0.55)
+        body_mat = make_material("Mat_Outfit", (0.56, 0.34, 0.18), roughness=0.55, reuse=False)
         mitten_mat = make_material("Hoof", (0.18, 0.12, 0.08), roughness=0.5)
         head_mat = make_material("Reindeer_Head", (0.66, 0.43, 0.25), roughness=0.52)
     elif char_id == "gingerbread":
-        body_mat = make_material("Ginger", (0.74, 0.40, 0.16), roughness=0.58)
+        body_mat = make_material("Mat_Outfit", (0.74, 0.40, 0.16), roughness=0.58, reuse=False)
         mitten_mat = white
-        head_mat = body_mat
+        head_mat = make_material("Ginger_Head", (0.74, 0.40, 0.16), roughness=0.58)
     elif char_id == "snowman":
-        body_mat = make_material("Snow_Body", (0.95, 0.98, 1.0), roughness=0.44, coat=0.25)
+        body_mat = make_material("Mat_Outfit", (0.95, 0.98, 1.0), roughness=0.44, coat=0.25, reuse=False)
         mitten_mat = make_material("SnowMitten", (0.92, 0.14, 0.22), roughness=0.5)
-        head_mat = body_mat
+        head_mat = make_material("Snow_Head", (0.95, 0.98, 1.0), roughness=0.44, coat=0.25)
     else:  # penguin
-        body_mat = make_material("Penguin", (0.10, 0.17, 0.30), roughness=0.34, coat=0.35)
+        body_mat = make_material("Mat_Outfit", (0.10, 0.17, 0.30), roughness=0.34, coat=0.35, reuse=False)
         mitten_mat = body_mat
-        head_mat = body_mat
+        head_mat = make_material("Penguin_Head", (0.10, 0.17, 0.30), roughness=0.34, coat=0.35)
 
     # Patins glacés bien visibles
     for sx in (-0.17, 0.17):
@@ -744,16 +744,11 @@ def build_avatar(char_id):
             sign = -1 if sx < 0 else 1
             objs.append(add_cone(f"Ear_{sx}", 0.07, 0.0, 0.24, loc=(sx, 0, 1.21), rot=(0, sign * 1.15, 0), verts=10, mat=skin))
 
-    # Chapeau sculpté (Mat_Hat)
-    if char_id == "snowman":
-        objs.append(add_cylinder("HatBrim", 0.37, 0.055, loc=(0, 0, 1.46), verts=22, bevel=0.018, mat=mat_hat))
-        objs.append(add_cylinder("HatCrown", 0.24, 0.34, loc=(0, 0, 1.63), verts=22, bevel=0.025, mat=mat_hat))
-        objs.append(add_cylinder("HatBand", 0.25, 0.065, loc=(0, 0, 1.52), verts=22, mat=gold))
-    else:
-        objs.append(add_torus("HatRim", 0.30, 0.075, loc=(0, 0, 1.41), mat=white))
-        objs.append(add_cone("HatCone", 0.30, 0.04, 0.52, loc=(0, 0.04, 1.65), rot=(0.18, 0, 0), verts=22, mat=mat_hat))
-        pom_mat = gold if char_id == "elf" else white
-        objs.append(add_uv_sphere("HatPom", 0.088, loc=(0, 0.11, 1.90), segs=12, rings=10, mat=pom_mat))
+    # Chapeau classique intégré (préfixé Hat_ pour bascule modulaire dans Three.js)
+    objs.append(add_torus("Hat_Rim", 0.30, 0.075, loc=(0, 0, 1.41), mat=white))
+    objs.append(add_cone("Hat_Cone", 0.30, 0.04, 0.52, loc=(0, 0.04, 1.65), rot=(0.18, 0, 0), verts=22, mat=mat_hat))
+    pom_mat = gold if char_id == "elf" else white
+    objs.append(add_uv_sphere("Hat_Pom", 0.088, loc=(0, 0.11, 1.90), segs=12, rings=10, mat=pom_mat))
 
     export_glb(f"avatar_{char_id}.glb", objs)
 

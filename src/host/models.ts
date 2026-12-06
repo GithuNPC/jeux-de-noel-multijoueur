@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { CharacterId } from '../shared/types';
+import { normalizeAvatarConfig, type AvatarConfig, type CharacterId } from '../shared/types';
 
 export type DecorModelKey =
   | 'chalet'
@@ -95,33 +95,42 @@ export interface ClonedAvatarRig {
 
 export function cloneAvatarModel(
   lib: HostModelLibrary,
-  character: CharacterId,
-  hatHex: string,
-  scarfHex: string
+  rawAvatar: AvatarConfig
 ): ClonedAvatarRig | null {
-  const src = lib.avatars[character];
+  const avatar = normalizeAvatarConfig(rawAvatar);
+  const src = lib.avatars[avatar.character];
   if (!src) return null;
 
   const clone = src.clone(true);
-  const hatColor = new THREE.Color(hatHex);
-  const scarfColor = new THREE.Color(scarfHex);
+  const hatColor = new THREE.Color(avatar.hatColor);
+  const scarfColor = new THREE.Color(avatar.scarfColor);
+  const outfitColor = new THREE.Color(avatar.outfitColor);
   const clonedMats = new Map<THREE.Material, THREE.Material>();
 
+  const showClassicHat = avatar.hatStyle === 'classic';
+
   clone.traverse((obj) => {
+    if (obj.name.startsWith('Hat_')) {
+      obj.visible = showClassicHat;
+    }
+
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
 
       const remapMat = (mat: THREE.Material): THREE.Material => {
-        if (mat.name === 'Mat_Hat' || mat.name === 'Mat_Scarf') {
+        const isDynamic =
+          mat.name === 'Mat_Hat' || mat.name === 'Mat_Scarf' || mat.name === 'Mat_Outfit';
+        if (isDynamic) {
           let copy = clonedMats.get(mat);
           if (!copy) {
             copy = mat.clone();
-            if ((copy as THREE.MeshStandardMaterial).color) {
-              (copy as THREE.MeshStandardMaterial).color.copy(
-                mat.name === 'Mat_Hat' ? hatColor : scarfColor
-              );
+            const std = copy as THREE.MeshStandardMaterial;
+            if (std.color) {
+              if (mat.name === 'Mat_Hat') std.color.copy(hatColor);
+              else if (mat.name === 'Mat_Scarf') std.color.copy(scarfColor);
+              else std.color.copy(outfitColor);
             }
             clonedMats.set(mat, copy);
           }

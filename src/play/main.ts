@@ -2,26 +2,41 @@ import './style.css';
 import { renderCartoonAvatarSvg } from '../shared/avatarSvg';
 import { createRoomTransport } from '../shared/transport';
 import {
+  ACCESSORY_LIST,
   CHARACTER_LIST,
+  EXPRESSION_LIST,
   HAT_COLORS,
+  HAT_STYLE_LIST,
   INITIAL_LIVES,
   JUMP_COOLDOWN_MS,
   JUMP_DURATION_MS,
+  OUTFIT_COLORS,
   SCARF_COLORS,
+  TRAIL_EFFECT_LIST,
   createDefaultAvatar,
+  defaultOutfitColorForCharacter,
   generatePlayerId,
+  normalizeAvatarConfig,
+  randomizeAvatarConfig,
   sanitizePlayerName,
   sanitizeRoomCode,
+  type AccessoryId,
   type AvatarConfig,
+  type CharacterId,
+  type ExpressionId,
+  type HatStyle,
   type PlayerAction,
   type PlayerRecord,
   type RoomMeta,
+  type TrailEffectId,
 } from '../shared/types';
 import { ControllerInputStateMachine } from './controller';
 
 const NAME_STORAGE_KEY = 'toupie-noel:player-name';
 const PLAYER_ID_KEY = 'toupie-noel:player-id';
 const AVATAR_STORAGE_KEY = 'toupie-noel:avatar';
+
+type CreatorTab = 'perso' | 'style' | 'colors' | 'effect';
 
 const appEl = document.getElementById('app') as HTMLElement;
 const transport = createRoomTransport();
@@ -42,10 +57,7 @@ function loadSavedAvatar(): AvatarConfig {
   try {
     const raw = window.localStorage.getItem(AVATAR_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as AvatarConfig;
-      if (parsed.character && parsed.hatColor && parsed.scarfColor) {
-        return parsed;
-      }
+      return normalizeAvatarConfig(JSON.parse(raw) as Partial<AvatarConfig>);
     }
   } catch {
     // Fallback below
@@ -58,7 +70,7 @@ function tryLockPortrait(): void {
     screen as unknown as { orientation?: { lock?: (mode: string) => Promise<void> } }
   ).orientation;
   orientation?.lock?.('portrait').catch(() => {
-    // Certains navigateurs mobiles refusent orientation.lock hors plein écran : le CSS guard prend le relais.
+    // CSS landscape guard prend le relais sur les navigateurs qui bloquent orientation.lock
   });
 }
 
@@ -108,6 +120,7 @@ function bootRoomSession(roomId: string): void {
   const playerId = loadOrCreatePlayerId();
   let playerName = loadSavedName();
   let avatar = loadSavedAvatar();
+  let activeTab: CreatorTab = 'perso';
   let isReady = false;
   let joined = false;
   let currentLives = INITIAL_LIVES;
@@ -150,6 +163,159 @@ function bootRoomSession(roomId: string): void {
     return html;
   };
 
+  const renderCreatorTabBody = (): string => {
+    switch (activeTab) {
+      case 'perso':
+        return `
+          <div>
+            <div class="section-label">Personnage</div>
+            <div id="char-grid" class="char-grid">
+              ${CHARACTER_LIST.map(
+                (c) => `
+                <button
+                  type="button"
+                  class="char-btn ${avatar.character === c.id ? 'active' : ''}"
+                  data-char="${c.id}"
+                >
+                  <span class="emoji">${c.emoji}</span>
+                  <span>${c.label}</span>
+                </button>
+              `
+              ).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="section-label">Expression</div>
+            <div id="expr-grid" class="opt-grid-5">
+              ${EXPRESSION_LIST.map(
+                (ex) => `
+                <button
+                  type="button"
+                  class="mini-opt-btn ${avatar.expression === ex.id ? 'active' : ''}"
+                  data-expr="${ex.id}"
+                >
+                  <span class="emoji">${ex.emoji}</span>
+                  <span>${ex.label}</span>
+                </button>
+              `
+              ).join('')}
+            </div>
+          </div>
+        `;
+
+      case 'style':
+        return `
+          <div>
+            <div class="section-label">Chapeau</div>
+            <div id="hat-style-grid" class="char-grid">
+              ${HAT_STYLE_LIST.map(
+                (h) => `
+                <button
+                  type="button"
+                  class="char-btn ${avatar.hatStyle === h.id ? 'active' : ''}"
+                  data-hat-style="${h.id}"
+                >
+                  <span class="emoji">${h.emoji}</span>
+                  <span>${h.label}</span>
+                </button>
+              `
+              ).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="section-label">Accessoire</div>
+            <div id="acc-grid" class="char-grid">
+              ${ACCESSORY_LIST.map(
+                (a) => `
+                <button
+                  type="button"
+                  class="char-btn ${avatar.accessory === a.id ? 'active' : ''}"
+                  data-acc="${a.id}"
+                >
+                  <span class="emoji">${a.emoji}</span>
+                  <span>${a.label}</span>
+                </button>
+              `
+              ).join('')}
+            </div>
+          </div>
+        `;
+
+      case 'colors':
+        return `
+          <div>
+            <div class="section-label">Couleur de tenue</div>
+            <div id="outfit-swatches" class="swatch-row">
+              ${OUTFIT_COLORS.map(
+                (c) => `
+                <button
+                  type="button"
+                  class="swatch-btn ${avatar.outfitColor === c.hex ? 'active' : ''}"
+                  data-outfit="${c.hex}"
+                  title="${c.name}"
+                  style="background:${c.hex}"
+                ></button>
+              `
+              ).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="section-label">Couleur du chapeau</div>
+            <div id="hat-swatches" class="swatch-row">
+              ${HAT_COLORS.map(
+                (c) => `
+                <button
+                  type="button"
+                  class="swatch-btn ${avatar.hatColor === c.hex ? 'active' : ''}"
+                  data-hat="${c.hex}"
+                  title="${c.name}"
+                  style="background:${c.hex}"
+                ></button>
+              `
+              ).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="section-label">Couleur de l'écharpe</div>
+            <div id="scarf-swatches" class="swatch-row">
+              ${SCARF_COLORS.map(
+                (c) => `
+                <button
+                  type="button"
+                  class="swatch-btn ${avatar.scarfColor === c.hex ? 'active' : ''}"
+                  data-scarf="${c.hex}"
+                  title="${c.name}"
+                  style="background:${c.hex}"
+                ></button>
+              `
+              ).join('')}
+            </div>
+          </div>
+        `;
+
+      case 'effect':
+        return `
+          <div>
+            <div class="section-label">Aura de patinage</div>
+            <div id="trail-grid" class="char-grid">
+              ${TRAIL_EFFECT_LIST.map(
+                (tr) => `
+                <button
+                  type="button"
+                  class="char-btn ${avatar.trailEffect === tr.id ? 'active' : ''}"
+                  data-trail="${tr.id}"
+                >
+                  <span class="emoji">${tr.emoji}</span>
+                  <span>${tr.label}</span>
+                </button>
+              `
+              ).join('')}
+            </div>
+          </div>
+        `;
+    }
+  };
+
   const renderCreator = (): void => {
     lastScreenKind = 'creator';
     appEl.innerHTML = `
@@ -162,8 +328,9 @@ function bootRoomSession(roomId: string): void {
         </div>
 
         <div class="avatar-stage">
+          <button id="random-avatar-btn" class="random-btn" type="button">🎲 Aléatoire</button>
           <div id="avatar-preview" class="avatar-preview">
-            ${renderCartoonAvatarSvg(avatar, 112)}
+            ${renderCartoonAvatarSvg(avatar, 118)}
           </div>
           <input
             id="player-name-input"
@@ -175,56 +342,15 @@ function bootRoomSession(roomId: string): void {
           />
         </div>
 
-        <div>
-          <div class="section-label">Personnage</div>
-          <div id="char-grid" class="char-grid">
-            ${CHARACTER_LIST.map(
-              (c) => `
-              <button
-                type="button"
-                class="char-btn ${avatar.character === c.id ? 'active' : ''}"
-                data-char="${c.id}"
-              >
-                <span class="emoji">${c.emoji}</span>
-                <span>${c.label}</span>
-              </button>
-            `
-            ).join('')}
-          </div>
+        <div id="creator-tabs" class="tabs-bar">
+          <button type="button" class="tab-btn ${activeTab === 'perso' ? 'active' : ''}" data-tab="perso">🧑 Perso</button>
+          <button type="button" class="tab-btn ${activeTab === 'style' ? 'active' : ''}" data-tab="style">🎩 Style</button>
+          <button type="button" class="tab-btn ${activeTab === 'colors' ? 'active' : ''}" data-tab="colors">🎨 Couleurs</button>
+          <button type="button" class="tab-btn ${activeTab === 'effect' ? 'active' : ''}" data-tab="effect">✨ Effet</button>
         </div>
 
-        <div>
-          <div class="section-label">Couleur du chapeau</div>
-          <div id="hat-swatches" class="swatch-row">
-            ${HAT_COLORS.map(
-              (c) => `
-              <button
-                type="button"
-                class="swatch-btn ${avatar.hatColor === c.hex ? 'active' : ''}"
-                data-hat="${c.hex}"
-                title="${c.name}"
-                style="background:${c.hex}"
-              ></button>
-            `
-            ).join('')}
-          </div>
-        </div>
-
-        <div>
-          <div class="section-label">Couleur de l'écharpe</div>
-          <div id="scarf-swatches" class="swatch-row">
-            ${SCARF_COLORS.map(
-              (c) => `
-              <button
-                type="button"
-                class="swatch-btn ${avatar.scarfColor === c.hex ? 'active' : ''}"
-                data-scarf="${c.hex}"
-                title="${c.name}"
-                style="background:${c.hex}"
-              ></button>
-            `
-            ).join('')}
-          </div>
+        <div id="tab-panel" class="tab-panel">
+          ${renderCreatorTabBody()}
         </div>
 
         <button id="ready-btn" class="ready-btn ${isReady ? 'is-ready' : ''}" type="button">
@@ -244,9 +370,14 @@ function bootRoomSession(roomId: string): void {
     const nameInput = document.getElementById('player-name-input') as HTMLInputElement;
     const readyBtn = document.getElementById('ready-btn') as HTMLButtonElement;
     const readyStatus = document.getElementById('ready-status') as HTMLElement;
+    const tabPanel = document.getElementById('tab-panel') as HTMLElement;
 
     const refreshPreview = () => {
-      previewEl.innerHTML = renderCartoonAvatarSvg(avatar, 112);
+      previewEl.innerHTML = renderCartoonAvatarSvg(avatar, 118);
+    };
+
+    const refreshTabBody = () => {
+      tabPanel.innerHTML = renderCreatorTabBody();
     };
 
     nameInput.addEventListener('input', () => {
@@ -259,37 +390,100 @@ function bootRoomSession(roomId: string): void {
       window.localStorage.setItem(NAME_STORAGE_KEY, playerName);
     });
 
-    document.getElementById('char-grid')?.addEventListener('click', (ev) => {
-      const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-char]');
-      if (!btn) return;
-      avatar = { ...avatar, character: btn.dataset.char as AvatarConfig['character'] };
-      document.querySelectorAll('#char-grid .char-btn').forEach((el) => {
-        el.classList.toggle('active', el === btn);
-      });
+    document.getElementById('random-avatar-btn')?.addEventListener('click', () => {
+      avatar = randomizeAvatarConfig();
       refreshPreview();
+      refreshTabBody();
       if (joined) void syncProfile();
     });
 
-    document.getElementById('hat-swatches')?.addEventListener('click', (ev) => {
-      const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-hat]');
-      if (!btn || !btn.dataset.hat) return;
-      avatar = { ...avatar, hatColor: btn.dataset.hat };
-      document.querySelectorAll('#hat-swatches .swatch-btn').forEach((el) => {
+    document.getElementById('creator-tabs')?.addEventListener('click', (ev) => {
+      const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]');
+      if (!btn || !btn.dataset.tab) return;
+      activeTab = btn.dataset.tab as CreatorTab;
+      document.querySelectorAll('#creator-tabs .tab-btn').forEach((el) => {
         el.classList.toggle('active', el === btn);
       });
-      refreshPreview();
-      if (joined) void syncProfile();
+      refreshTabBody();
     });
 
-    document.getElementById('scarf-swatches')?.addEventListener('click', (ev) => {
-      const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-scarf]');
-      if (!btn || !btn.dataset.scarf) return;
-      avatar = { ...avatar, scarfColor: btn.dataset.scarf };
-      document.querySelectorAll('#scarf-swatches .swatch-btn').forEach((el) => {
-        el.classList.toggle('active', el === btn);
-      });
-      refreshPreview();
-      if (joined) void syncProfile();
+    tabPanel.addEventListener('click', (ev) => {
+      const target = ev.target as HTMLElement;
+      const charBtn = target.closest<HTMLButtonElement>('[data-char]');
+      if (charBtn?.dataset.char) {
+        const nextChar = charBtn.dataset.char as CharacterId;
+        avatar = {
+          ...avatar,
+          character: nextChar,
+          outfitColor: defaultOutfitColorForCharacter(nextChar),
+        };
+        refreshPreview();
+        refreshTabBody();
+        if (joined) void syncProfile();
+        return;
+      }
+
+      const exprBtn = target.closest<HTMLButtonElement>('[data-expr]');
+      if (exprBtn?.dataset.expr) {
+        avatar = { ...avatar, expression: exprBtn.dataset.expr as ExpressionId };
+        refreshPreview();
+        refreshTabBody();
+        if (joined) void syncProfile();
+        return;
+      }
+
+      const hatStyleBtn = target.closest<HTMLButtonElement>('[data-hat-style]');
+      if (hatStyleBtn?.dataset.hatStyle) {
+        avatar = { ...avatar, hatStyle: hatStyleBtn.dataset.hatStyle as HatStyle };
+        refreshPreview();
+        refreshTabBody();
+        if (joined) void syncProfile();
+        return;
+      }
+
+      const accBtn = target.closest<HTMLButtonElement>('[data-acc]');
+      if (accBtn?.dataset.acc) {
+        avatar = { ...avatar, accessory: accBtn.dataset.acc as AccessoryId };
+        refreshPreview();
+        refreshTabBody();
+        if (joined) void syncProfile();
+        return;
+      }
+
+      const outfitBtn = target.closest<HTMLButtonElement>('[data-outfit]');
+      if (outfitBtn?.dataset.outfit) {
+        avatar = { ...avatar, outfitColor: outfitBtn.dataset.outfit };
+        refreshPreview();
+        refreshTabBody();
+        if (joined) void syncProfile();
+        return;
+      }
+
+      const hatBtn = target.closest<HTMLButtonElement>('[data-hat]');
+      if (hatBtn?.dataset.hat) {
+        avatar = { ...avatar, hatColor: hatBtn.dataset.hat };
+        refreshPreview();
+        refreshTabBody();
+        if (joined) void syncProfile();
+        return;
+      }
+
+      const scarfBtn = target.closest<HTMLButtonElement>('[data-scarf]');
+      if (scarfBtn?.dataset.scarf) {
+        avatar = { ...avatar, scarfColor: scarfBtn.dataset.scarf };
+        refreshPreview();
+        refreshTabBody();
+        if (joined) void syncProfile();
+        return;
+      }
+
+      const trailBtn = target.closest<HTMLButtonElement>('[data-trail]');
+      if (trailBtn?.dataset.trail) {
+        avatar = { ...avatar, trailEffect: trailBtn.dataset.trail as TrailEffectId };
+        refreshPreview();
+        refreshTabBody();
+        if (joined) void syncProfile();
+      }
     });
 
     readyBtn.addEventListener('click', async () => {
@@ -305,7 +499,6 @@ function bootRoomSession(roomId: string): void {
       await syncProfile();
     });
 
-    // Rejoindre la salle dès l'ouverture pour apparaître dans la liste de l'écran principal
     void syncProfile();
   };
 
