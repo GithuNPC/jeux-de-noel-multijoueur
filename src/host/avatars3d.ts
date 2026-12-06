@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { INITIAL_LIVES, type AvatarConfig, type CharacterId } from '../shared/types';
+import { cloneAvatarModel, type HostModelLibrary } from './models';
 
 export interface AvatarVisualState {
   id: string;
@@ -20,12 +21,12 @@ export interface AvatarVisualState {
 interface AvatarRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
+  leftArm: THREE.Object3D | null;
+  rightArm: THREE.Object3D | null;
+  isGlbRig: boolean;
   labelSprite: THREE.Sprite;
   labelCanvas: HTMLCanvasElement;
   labelTexture: THREE.CanvasTexture;
-  cachedKey: string;
   lastName: string;
   lastLives: number;
   lastReady: boolean;
@@ -42,7 +43,7 @@ const GOLD_MAT = new THREE.MeshStandardMaterial({
   metalness: 0.35,
 });
 
-function buildCharacterBody(
+function buildProceduralCharacterBody(
   character: CharacterId,
   hatHex: string,
   scarfHex: string
@@ -81,7 +82,6 @@ function buildCharacterBody(
 
   const torsoMat = new THREE.MeshStandardMaterial({ color: torsoColor, roughness: 0.55 });
 
-  // Patins
   const skateGeo = new THREE.BoxGeometry(0.16, 0.1, 0.3);
   const leftSkate = new THREE.Mesh(skateGeo, DARK_MAT);
   leftSkate.position.set(-0.16, 0.05, 0.04);
@@ -91,7 +91,6 @@ function buildCharacterBody(
   rightSkate.castShadow = true;
   pivot.add(leftSkate, rightSkate);
 
-  // Torse
   const torsoGeo =
     character === 'snowman'
       ? new THREE.SphereGeometry(0.38, 16, 14)
@@ -102,7 +101,6 @@ function buildCharacterBody(
   torso.receiveShadow = true;
   pivot.add(torso);
 
-  // Ventre blanc pingouin ou boutons bonhomme/gingerbread
   if (character === 'penguin') {
     const belly = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 12), WHITE_MAT);
     belly.scale.set(0.9, 1.15, 0.55);
@@ -122,7 +120,6 @@ function buildCharacterBody(
     pivot.add(b1, b2);
   }
 
-  // Bras
   const armGeo = new THREE.CapsuleGeometry(0.08, 0.32, 6, 8);
   const leftArm = new THREE.Mesh(armGeo, torsoMat);
   leftArm.position.set(-0.38, 0.62, 0);
@@ -135,7 +132,6 @@ function buildCharacterBody(
   rightArm.castShadow = true;
   pivot.add(leftArm, rightArm);
 
-  // Écharpe autour du cou
   const scarfRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 10, 18), scarfMat);
   scarfRing.rotation.x = Math.PI / 2;
   scarfRing.position.y = 0.84;
@@ -145,13 +141,11 @@ function buildCharacterBody(
   scarfTail.rotation.z = -0.25;
   pivot.add(scarfRing, scarfTail);
 
-  // Tête
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 16), headMat);
   head.position.y = 1.15;
   head.castShadow = true;
   pivot.add(head);
 
-  // Yeux
   const eyeGeo = new THREE.SphereGeometry(0.042, 10, 8);
   const leftEye = new THREE.Mesh(eyeGeo, DARK_MAT);
   leftEye.position.set(-0.11, 1.2, 0.28);
@@ -159,7 +153,6 @@ function buildCharacterBody(
   rightEye.position.set(0.11, 1.2, 0.28);
   pivot.add(leftEye, rightEye);
 
-  // Détails de visage par personnage
   if (character === 'santa') {
     const beard = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 12), WHITE_MAT);
     beard.scale.set(1.05, 0.88, 0.75);
@@ -225,7 +218,6 @@ function buildCharacterBody(
     pivot.add(leftEar, rightEar);
   }
 
-  // Chapeau personnalisé
   if (character === 'snowman') {
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 16), hatMat);
     brim.position.y = 1.43;
@@ -264,7 +256,6 @@ function drawLabelCanvas(
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Pill background
   ctx.fillStyle = eliminated ? 'rgba(40, 20, 35, 0.82)' : 'rgba(9, 23, 46, 0.85)';
   ctx.strokeStyle = eliminated
     ? '#ef233c'
@@ -292,14 +283,12 @@ function drawLabelCanvas(
   ctx.fill();
   ctx.stroke();
 
-  // Nom
   ctx.font = 'bold 30px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffffff';
   ctx.fillText(name.slice(0, 14), canvas.width / 2, 42);
 
-  // 3 cœurs ou badge spectateur
   if (eliminated) {
     ctx.font = 'bold 24px "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = '#ffd166';
@@ -319,9 +308,16 @@ function drawLabelCanvas(
 export class Avatars3DManager {
   private readonly group = new THREE.Group();
   private readonly rigs = new Map<string, AvatarRig>();
+  private modelLib: HostModelLibrary | null = null;
+  private libVersion = 0;
 
   constructor(parent: THREE.Scene) {
     parent.add(this.group);
+  }
+
+  public setModelLibrary(lib: HostModelLibrary): void {
+    this.modelLib = lib;
+    this.libVersion += 1;
   }
 
   public sync(players: readonly AvatarVisualState[], elapsedSec: number): void {
@@ -336,7 +332,7 @@ export class Avatars3DManager {
     }
 
     for (const p of players) {
-      const sig = `${p.avatar.character}|${p.avatar.hatColor}|${p.avatar.scarfColor}`;
+      const sig = `${this.libVersion}|${p.avatar.character}|${p.avatar.hatColor}|${p.avatar.scarfColor}`;
       let rig = this.rigs.get(p.id);
 
       if (!rig || rig.signature !== sig) {
@@ -373,37 +369,36 @@ export class Avatars3DManager {
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
 
-      // Petit rebond spectateur ou patinage idle
       const cheerHop = p.eliminated
         ? Math.abs(Math.sin(elapsedSec * 5.2 + angle * 2)) * 0.35
         : Math.sin(elapsedSec * 2.5 + angle) * 0.03;
 
       rig.root.position.set(x, p.jumpHeight + arcBoost + cheerHop, z);
-      // Regarde vers le poteau central (ou vers la patinoire depuis les gradins)
       rig.root.rotation.y = Math.atan2(-x, -z);
 
-      // Squash/stretch saut & accroupissement
       const squashY = p.duckAmount > 0 ? 1 - p.duckAmount * 0.48 : 1 + p.jumpHeight * 0.05;
       const squashXZ = p.duckAmount > 0 ? 1 + p.duckAmount * 0.22 : 1 - p.jumpHeight * 0.025;
       rig.bodyPivot.scale.set(squashXZ, squashY, squashXZ);
 
-      if (p.eliminated) {
-        const wave = Math.sin(elapsedSec * 8 + angle * 3) * 0.7;
-        rig.leftArm.rotation.z = 2.2 + wave;
-        rig.rightArm.rotation.z = -2.2 - wave;
-      } else if (p.jumpHeight > 0.05) {
-        rig.leftArm.rotation.z = 2.0;
-        rig.rightArm.rotation.z = -2.0;
-      } else if (p.duckAmount > 0.1) {
-        rig.leftArm.rotation.z = 0.2;
-        rig.rightArm.rotation.z = -0.2;
-      } else {
-        const sway = Math.sin(elapsedSec * 3.2 + angle) * 0.18;
-        rig.leftArm.rotation.z = 0.45 + sway;
-        rig.rightArm.rotation.z = -0.45 + sway;
+      if (rig.leftArm && rig.rightArm) {
+        const sign = rig.isGlbRig ? -1 : 1;
+        if (p.eliminated) {
+          const wave = Math.sin(elapsedSec * 8 + angle * 3) * 0.7;
+          rig.leftArm.rotation.z = sign * (2.2 + wave);
+          rig.rightArm.rotation.z = -sign * (2.2 + wave);
+        } else if (p.jumpHeight > 0.05) {
+          rig.leftArm.rotation.z = sign * 2.0;
+          rig.rightArm.rotation.z = -sign * 2.0;
+        } else if (p.duckAmount > 0.1) {
+          rig.leftArm.rotation.z = sign * 0.2;
+          rig.rightArm.rotation.z = -sign * 0.2;
+        } else {
+          const sway = Math.sin(elapsedSec * 3.2 + angle) * 0.18;
+          rig.leftArm.rotation.z = sign * (0.42 + sway);
+          rig.rightArm.rotation.z = -sign * (0.42 - sway);
+        }
       }
 
-      // Clignotement pendant les 1,5 s d'invincibilité
       if (p.invincibleRemainingMs > 0 && !p.eliminated) {
         rig.bodyPivot.visible = Math.floor(p.invincibleRemainingMs / 95) % 2 === 0;
       } else {
@@ -414,11 +409,36 @@ export class Avatars3DManager {
 
   private createRig(p: AvatarVisualState, signature: string): AvatarRig {
     const root = new THREE.Group();
-    const { bodyPivot, leftArm, rightArm } = buildCharacterBody(
-      p.avatar.character,
-      p.avatar.hatColor,
-      p.avatar.scarfColor
-    );
+    let bodyPivot: THREE.Group;
+    let leftArm: THREE.Object3D | null;
+    let rightArm: THREE.Object3D | null;
+    let isGlbRig = false;
+
+    const glbRig = this.modelLib
+      ? cloneAvatarModel(
+          this.modelLib,
+          p.avatar.character,
+          p.avatar.hatColor,
+          p.avatar.scarfColor
+        )
+      : null;
+
+    if (glbRig) {
+      bodyPivot = glbRig.root;
+      leftArm = glbRig.leftArm;
+      rightArm = glbRig.rightArm;
+      isGlbRig = true;
+    } else {
+      const proc = buildProceduralCharacterBody(
+        p.avatar.character,
+        p.avatar.hatColor,
+        p.avatar.scarfColor
+      );
+      bodyPivot = proc.bodyPivot;
+      leftArm = proc.leftArm;
+      rightArm = proc.rightArm;
+    }
+
     root.add(bodyPivot);
 
     const canvas = document.createElement('canvas');
@@ -429,7 +449,7 @@ export class Avatars3DManager {
     texture.colorSpace = THREE.SRGBColorSpace;
     const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.position.set(0, 2.38, 0);
+    sprite.position.set(0, 2.42, 0);
     sprite.scale.set(2.3, 0.8, 1);
     root.add(sprite);
 
@@ -438,10 +458,10 @@ export class Avatars3DManager {
       bodyPivot,
       leftArm,
       rightArm,
+      isGlbRig,
       labelSprite: sprite,
       labelCanvas: canvas,
       labelTexture: texture,
-      cachedKey: '',
       lastName: p.name,
       lastLives: p.lives,
       lastReady: p.ready,

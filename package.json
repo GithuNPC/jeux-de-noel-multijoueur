@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "assets:blender": "\"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe\" --background --python scripts/blender/generate_assets.py"
   },
   "dependencies": {
     "firebase": "^11.1.0",

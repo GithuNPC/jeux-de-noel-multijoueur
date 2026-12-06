@@ -4,6 +4,7 @@ import { generateRoomCode, sanitizeRoomCode } from '../shared/types';
 import { ChristmasAudioEngine } from './audio';
 import { Avatars3DManager } from './avatars3d';
 import { GameEngine, type GameSnapshot } from './gameEngine';
+import { loadHostModels } from './models';
 import { RinkScene } from './scene';
 import { HostUi } from './ui';
 
@@ -24,6 +25,11 @@ const audio = new ChristmasAudioEngine();
 const canvasContainer = document.getElementById('scene-container') as HTMLElement;
 const rinkScene = new RinkScene(canvasContainer);
 const avatars3d = new Avatars3DManager(rinkScene.scene);
+
+void loadHostModels().then((lib) => {
+  rinkScene.applyBlenderModels(lib);
+  avatars3d.setModelLibrary(lib);
+});
 
 let latestSnapshot: GameSnapshot = {
   status: 'lobby',
