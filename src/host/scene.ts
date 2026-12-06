@@ -231,9 +231,7 @@ export class RinkScene {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
     this.camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 170);
-    // Caméra légèrement surélevée pour lire toute la piste sans occlusion derrière le poteau
-    this.camera.position.set(0, 14.2, 18.0);
-    this.camera.lookAt(0, 0.55, 0.5);
+    this.updateCameraFraming(width, height);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(width, height);
@@ -273,6 +271,9 @@ export class RinkScene {
     this.snowPositions = snow.positions;
 
     window.addEventListener('resize', () => this.handleResize(container));
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this.handleResize(container)).observe(container);
+    }
   }
 
   public applyBlenderModels(lib: HostModelLibrary): void {
@@ -379,11 +380,19 @@ export class RinkScene {
     }
   }
 
+  private updateCameraFraming(w: number, h: number): void {
+    const aspect = w / Math.max(1, h);
+    const zoom = aspect < 1.52 ? 1.52 / Math.max(0.85, aspect) : 1;
+    this.camera.aspect = aspect;
+    this.camera.position.set(0, 14.2 * zoom, 18.0 * zoom);
+    this.camera.lookAt(0, 0.55, 0.4);
+    this.camera.updateProjectionMatrix();
+  }
+
   public handleResize(container: HTMLElement): void {
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.updateCameraFraming(w, h);
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.bloomPass.setSize(w, h);

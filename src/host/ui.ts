@@ -148,12 +148,14 @@ export class HostUi {
       <aside id="survivors-panel" class="survivors-panel hidden">
         <div class="panel-title">🏆 Survivants</div>
         <ul id="survivors-list" class="player-list"></ul>
+        <div id="mini-qr-wrap" class="mini-qr hidden">
+          <img id="mini-qr-img" alt="QR Code salle" />
+          <div class="mini-qr-meta">
+            <span>Rejoindre</span>
+            <strong>Code ${this.roomId}</strong>
+          </div>
+        </div>
       </aside>
-
-      <div id="mini-qr-wrap" class="mini-qr hidden">
-        <img id="mini-qr-img" alt="QR Code salle" />
-        <span>Code ${this.roomId}</span>
-      </div>
 
       <div id="countdown-overlay" class="center-overlay hidden"></div>
       <div id="reverse-banner" class="reverse-banner hidden">⚠️ INVERSION DE SENS ! ⚠️</div>
@@ -229,6 +231,7 @@ export class HostUi {
 
     if (snapshot.status !== this.lastStatus) {
       this.lastStatus = snapshot.status;
+      document.body.classList.toggle('mode-playing', !inLobby);
       this.lobbyCard.classList.toggle('hidden', !inLobby);
       this.survivorsPanel.classList.toggle('hidden', inLobby);
       this.miniQrWrap.classList.toggle('hidden', inLobby);

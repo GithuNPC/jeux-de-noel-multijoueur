@@ -605,8 +605,8 @@ export class Avatars3DManager {
     texture.colorSpace = THREE.SRGBColorSpace;
     const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.position.set(0, 2.48, 0);
-    sprite.scale.set(2.3, 0.8, 1);
+    sprite.position.set(0, 2.32, 0);
+    sprite.scale.set(1.85, 0.64, 1);
     root.add(sprite);
 
     return {
