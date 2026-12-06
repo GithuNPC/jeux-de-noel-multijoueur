@@ -338,7 +338,7 @@ function bootRoomSession(roomId: string): void {
             class="name-input"
             type="text"
             maxlength="20"
-            placeholder="Ton prénom (ex: Léa)"
+            placeholder="Ton prénom (ex: Bob)"
             value="${playerName.replace(/"/g, '&quot;')}"
           />
         </div>
