@@ -4,6 +4,7 @@ import {
   INVINCIBILITY_MS,
   JUMP_DURATION_MS,
   MAX_PLAYERS,
+  START_GRACE_MS,
   normalizeAvatarConfig,
   randomizeAvatarConfig,
   type AvatarConfig,
@@ -173,6 +174,8 @@ export interface GameSnapshot {
   paused: boolean;
   round: number;
   countdownSecondsLeft: number;
+  goBannerActive: boolean;
+  startGraceRemainingSec: number;
   speedMultiplier: number;
   reverseWarningActive: boolean;
   direction: 1 | -1;
@@ -214,10 +217,12 @@ export class GameEngine {
   private lastAnnouncedCountdown = -1;
 
   private playElapsedSec = 0;
-  private lowBarAngle = 0;
-  private highBarAngle = Math.PI;
+  private lowBarAngle = POLE_OCCLUSION_CENTER;
+  private highBarAngle = computeHighBarAngle(POLE_OCCLUSION_CENTER, 0, 0.78);
   private direction: 1 | -1 = 1;
   private currentSpeed = 0.78;
+  private startGraceRemainingMs = 0;
+  private goBannerRemainingSec = 0;
   private nextReverseAtSec = 11;
   private reversePhase: 'normal' | 'warning' = 'normal';
   private reverseWarningTimerSec = 0;
@@ -274,6 +279,8 @@ export class GameEngine {
     reverseWarning: boolean;
     lowVisible: boolean;
     highVisible: boolean;
+    direction: 1 | -1;
+    showDirectionArrows: boolean;
   } {
     return {
       low: this.lowBarAngle,
@@ -281,6 +288,11 @@ export class GameEngine {
       reverseWarning: this.reversePhase === 'warning',
       lowVisible: this.options.barMode !== 'high_only',
       highVisible: this.options.barMode !== 'low_only',
+      direction: this.direction,
+      showDirectionArrows:
+        this.status === 'countdown' ||
+        this.reversePhase === 'warning' ||
+        this.startGraceRemainingMs > 0,
     };
   }
 
@@ -385,9 +397,12 @@ export class GameEngine {
     this.reversePhase = 'normal';
     this.reverseWarningTimerSec = 0;
     this.countdownRemainingSec = 0;
-    this.currentSpeed = getDifficultyCurve(this.options).startSpeed;
-    this.lowBarAngle = 0;
-    this.highBarAngle = Math.PI;
+    this.startGraceRemainingMs = 0;
+    this.goBannerRemainingSec = 0;
+    const startSpeed = getDifficultyCurve(this.options).startSpeed;
+    this.currentSpeed = startSpeed;
+    this.lowBarAngle = POLE_OCCLUSION_CENTER;
+    this.highBarAngle = computeHighBarAngle(POLE_OCCLUSION_CENTER, 0, startSpeed);
 
     for (const p of this.playersMap.values()) {
       p.lives = this.options.startingLives;
@@ -450,13 +465,22 @@ export class GameEngine {
     }
 
     this.playElapsedSec += clampedDt;
+    if (this.startGraceRemainingMs > 0) {
+      this.startGraceRemainingMs = Math.max(0, this.startGraceRemainingMs - clampedDt * 1000);
+    }
+    if (this.goBannerRemainingSec > 0) {
+      this.goBannerRemainingSec = Math.max(0, this.goBannerRemainingSec - clampedDt);
+    }
+
     const curve = getDifficultyCurve(this.options);
     const chaosBoost =
       this.options.barMode === 'chaos' ? Math.sin(this.playElapsedSec * 1.7) * 0.35 : 0;
-    const baseTargetSpeed = Math.min(
-      curve.maxSpeed,
-      Math.max(0.45, curve.startSpeed + this.playElapsedSec * curve.rampPerSec + chaosBoost)
-    );
+    const rampFactor = Math.min(1, this.playElapsedSec / 1.0);
+    const baseTargetSpeed =
+      Math.min(
+        curve.maxSpeed,
+        Math.max(0.45, curve.startSpeed + this.playElapsedSec * curve.rampPerSec + chaosBoost)
+      ) * rampFactor;
 
     const allowReversals = this.options.reversalsEnabled || this.options.barMode === 'chaos';
     if (this.reversePhase === 'normal') {
@@ -518,17 +542,20 @@ export class GameEngine {
         p.duckAmount = Math.max(targetDuck, p.duckAmount - duckStep);
       }
 
-      const col = evaluateBarCollision({
-        playerAngle: p.angle,
-        lowBarAngle: this.lowBarAngle,
-        highBarAngle: this.highBarAngle,
-        lowBarEnabled: lowEnabled,
-        highBarEnabled: highEnabled,
-        jumpHeight: p.jumpHeight,
-        duckAmount: p.duckAmount,
-        invincibleRemainingMs: p.invincibleRemainingMs,
-        lives: p.lives,
-      });
+      const col =
+        this.startGraceRemainingMs > 0
+          ? { hitBy: null, newLives: p.lives, eliminatedNow: false, newInvincibleMs: 0 }
+          : evaluateBarCollision({
+              playerAngle: p.angle,
+              lowBarAngle: this.lowBarAngle,
+              highBarAngle: this.highBarAngle,
+              lowBarEnabled: lowEnabled,
+              highBarEnabled: highEnabled,
+              jumpHeight: p.jumpHeight,
+              duckAmount: p.duckAmount,
+              invincibleRemainingMs: p.invincibleRemainingMs,
+              lives: p.lives,
+            });
 
       if (col.hitBy) {
         p.lives = col.newLives;
@@ -581,11 +608,17 @@ export class GameEngine {
     const all = Array.from(this.playersMap.values());
     const hasHuman = all.some((p) => !p.isBot);
     if (this.status === 'lobby') {
-      if (hasHuman && all.length >= 2 && all.length <= MAX_PLAYERS && all.every((p) => p.ready)) {
+      if (
+        this.options.autoStart &&
+        hasHuman &&
+        all.length >= 2 &&
+        all.length <= MAX_PLAYERS &&
+        all.every((p) => p.ready)
+      ) {
         this.resetPlayersStateForMatch(true);
         this.startCountdown();
       }
-    } else if (this.status === 'countdown') {
+    } else if (this.status === 'countdown' && this.options.autoStart) {
       if (all.length < 2 || !all.every((p) => p.ready)) {
         this.status = 'lobby';
         this.paused = false;
@@ -599,10 +632,16 @@ export class GameEngine {
   }
 
   private startCountdown(): void {
+    const curve = getDifficultyCurve(this.options);
     this.status = 'countdown';
     this.paused = false;
     this.countdownRemainingSec = COUNTDOWN_SECONDS;
     this.lastAnnouncedCountdown = -1;
+    this.startGraceRemainingMs = 0;
+    this.goBannerRemainingSec = 0;
+    this.direction = this.round % 2 === 0 ? 1 : -1;
+    this.lowBarAngle = POLE_OCCLUSION_CENTER;
+    this.highBarAngle = computeHighBarAngle(this.lowBarAngle, 0, curve.startSpeed);
     this.podium = [];
     void this.transport.updateMeta(this.roomId, {
       status: 'countdown',
@@ -610,6 +649,7 @@ export class GameEngine {
       winnerId: null,
       winnerName: null,
       maxLives: this.options.startingLives,
+      startDirection: this.direction,
     });
     this.emitSnapshot();
   }
@@ -620,10 +660,11 @@ export class GameEngine {
     this.paused = false;
     this.round += 1;
     this.playElapsedSec = 0;
-    this.direction = 1;
-    this.currentSpeed = curve.startSpeed;
-    this.lowBarAngle = 0;
-    this.highBarAngle = computeHighBarAngle(0, 0, this.currentSpeed);
+    this.currentSpeed = 0;
+    this.startGraceRemainingMs = START_GRACE_MS;
+    this.goBannerRemainingSec = 0.7;
+    this.lowBarAngle = POLE_OCCLUSION_CENTER;
+    this.highBarAngle = computeHighBarAngle(this.lowBarAngle, 0, curve.startSpeed);
     this.reversePhase = 'normal';
     this.nextReverseAtSec =
       this.options.barMode === 'chaos' ? 6 + Math.random() * 3 : 10 + Math.random() * 4;
@@ -633,6 +674,7 @@ export class GameEngine {
       countdownStart: null,
       round: this.round,
       maxLives: this.options.startingLives,
+      startDirection: this.direction,
     });
     this.cb.onGameStart();
   }
@@ -759,6 +801,8 @@ export class GameEngine {
       paused: this.paused,
       round: this.round,
       countdownSecondsLeft: Math.max(0, Math.ceil(this.countdownRemainingSec)),
+      goBannerActive: this.goBannerRemainingSec > 0,
+      startGraceRemainingSec: Math.max(0, Number((this.startGraceRemainingMs / 1000).toFixed(1))),
       speedMultiplier: Math.round((this.currentSpeed / 0.78) * 10) / 10,
       reverseWarningActive: this.reversePhase === 'warning',
       direction: this.direction,

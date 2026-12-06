@@ -35,6 +35,7 @@ export class HostUi {
   private readonly lobbyPlayersList: HTMLElement;
   private readonly playerCountBadge: HTMLElement;
   private readonly countdownOverlay: HTMLElement;
+  private readonly graceBanner: HTMLElement;
   private readonly pauseOverlay: HTMLElement;
   private readonly reverseBanner: HTMLElement;
   private readonly podiumOverlay: HTMLElement;
@@ -48,6 +49,7 @@ export class HostUi {
   private optionsOpenInLobby = true;
   private lastPlayersSignature = '';
   private lastOptionsSignature = '';
+  private lastCountdownKey = '';
   private lastStatus = '';
 
   constructor(roomId: string, mode: 'firebase' | 'local', handlers: HostUiHandlers) {
@@ -92,12 +94,20 @@ export class HostUi {
           <button id="btn-add-bot" class="ctrl-btn secondary" type="button">+ Bot démo</button>
           <button id="btn-add-4bots" class="ctrl-btn secondary" type="button">+4 Bots</button>
           <button id="btn-clear-bots" class="ctrl-btn secondary span-2" type="button">🗑️ Vider les bots</button>
-          <button id="btn-force-start" class="ctrl-btn primary span-2" type="button">🚀 Forcer le départ</button>
+          <button id="btn-force-start" class="ctrl-btn primary launch-btn span-2" type="button">▶️ Lancer la partie</button>
         </div>
       </aside>
 
       <aside id="options-panel" class="options-panel">
         <div class="panel-title">⚙️ Options de jeu</div>
+
+        <div class="opt-group">
+          <div class="opt-label">Départ de manche</div>
+          <div class="opt-row-2">
+            <button type="button" class="opt-pill" data-autostart="false">🖐️ Manuel (Bouton)</button>
+            <button type="button" class="opt-pill" data-autostart="true">⚡ Auto (prêts)</button>
+          </div>
+        </div>
 
         <div class="opt-group">
           <div class="opt-label">Vitesse / Difficulté</div>
@@ -158,6 +168,7 @@ export class HostUi {
       </aside>
 
       <div id="countdown-overlay" class="center-overlay hidden"></div>
+      <div id="grace-banner" class="grace-banner hidden">🛡️ Protection départ</div>
       <div id="reverse-banner" class="reverse-banner hidden">⚠️ INVERSION DE SENS ! ⚠️</div>
 
       <div id="pause-overlay" class="podium-overlay hidden">
@@ -190,6 +201,7 @@ export class HostUi {
     this.lobbyPlayersList = document.getElementById('lobby-players-list')!;
     this.playerCountBadge = document.getElementById('player-count-badge')!;
     this.countdownOverlay = document.getElementById('countdown-overlay')!;
+    this.graceBanner = document.getElementById('grace-banner')!;
     this.pauseOverlay = document.getElementById('pause-overlay')!;
     this.reverseBanner = document.getElementById('reverse-banner')!;
     this.podiumOverlay = document.getElementById('podium-overlay')!;
@@ -205,20 +217,56 @@ export class HostUi {
   }
 
   public render(snapshot: GameSnapshot): void {
-    this.speedBadge.textContent = `Vitesse x${snapshot.speedMultiplier.toFixed(1)} ${
-      snapshot.direction === 1 ? '↻' : '↺'
-    }`;
+    const dirLabel = snapshot.direction === 1 ? '↻ Horaire' : '↺ Anti-horaire';
+    this.speedBadge.textContent = `Vitesse x${snapshot.speedMultiplier.toFixed(1)} • ${dirLabel}`;
 
     this.reverseBanner.classList.toggle('hidden', !snapshot.reverseWarningActive || snapshot.paused);
     this.pauseOverlay.classList.toggle('hidden', !snapshot.paused);
+
+    const showGrace =
+      snapshot.status === 'playing' &&
+      snapshot.startGraceRemainingSec > 0 &&
+      !snapshot.goBannerActive &&
+      !snapshot.paused;
+    this.graceBanner.classList.toggle('hidden', !showGrace);
+    if (showGrace) {
+      this.graceBanner.textContent = `🛡️ Protection départ (${snapshot.startGraceRemainingSec.toFixed(1)} s)`;
+    }
 
     this.pauseBtn.textContent = snapshot.paused ? '▶️ Reprendre' : '⏸️ Pause';
     this.pauseBtn.classList.toggle('active', snapshot.paused);
 
     if (snapshot.status === 'countdown' && !snapshot.paused) {
+      const key = `cd:${snapshot.countdownSecondsLeft}:${snapshot.direction}`;
       this.countdownOverlay.classList.remove('hidden');
-      this.countdownOverlay.innerHTML = `<div class="countdown-num">${snapshot.countdownSecondsLeft}</div>`;
+      if (key !== this.lastCountdownKey) {
+        this.lastCountdownKey = key;
+        const dirText =
+          snapshot.direction === 1 ? '↻ SENS HORAIRE →' : '← SENS ANTI-HORAIRE ↺';
+        this.countdownOverlay.innerHTML = `
+          <div class="countdown-stack">
+            <div class="countdown-num">${snapshot.countdownSecondsLeft}</div>
+            <div class="dir-callout">${dirText}</div>
+            <div class="grace-callout">🛡️ 2,5 s sans dégâts au départ</div>
+          </div>
+        `;
+      }
+    } else if (snapshot.status === 'playing' && snapshot.goBannerActive && !snapshot.paused) {
+      const key = `go:${snapshot.direction}`;
+      this.countdownOverlay.classList.remove('hidden');
+      if (key !== this.lastCountdownKey) {
+        this.lastCountdownKey = key;
+        const dirText =
+          snapshot.direction === 1 ? '↻ SENS HORAIRE →' : '← SENS ANTI-HORAIRE ↺';
+        this.countdownOverlay.innerHTML = `
+          <div class="countdown-stack">
+            <div class="go-title">🚀 C'EST PARTI !</div>
+            <div class="dir-callout">${dirText}</div>
+          </div>
+        `;
+      }
     } else {
+      this.lastCountdownKey = '';
       this.countdownOverlay.classList.add('hidden');
     }
 
@@ -279,6 +327,9 @@ export class HostUi {
     });
     this.optionsPanel.querySelectorAll<HTMLButtonElement>('[data-skill]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.skill === opts.botSkill);
+    });
+    this.optionsPanel.querySelectorAll<HTMLButtonElement>('[data-autostart]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.autostart === String(opts.autoStart));
     });
   }
 
@@ -431,6 +482,8 @@ export class HostUi {
         this.handlers.onUpdateOptions({ reversalsEnabled: btn.dataset.rev === 'true' });
       } else if (btn.dataset.skill) {
         this.handlers.onUpdateOptions({ botSkill: btn.dataset.skill as BotSkillId });
+      } else if (btn.dataset.autostart) {
+        this.handlers.onUpdateOptions({ autoStart: btn.dataset.autostart === 'true' });
       }
     });
 

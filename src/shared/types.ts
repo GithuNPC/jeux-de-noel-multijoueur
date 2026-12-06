@@ -157,6 +157,7 @@ export interface RoomMeta {
   winnerName: string | null;
   round: number;
   maxLives?: number;
+  startDirection?: 1 | -1;
   updatedAt: number;
 }
 
@@ -170,6 +171,7 @@ export interface GameOptions {
   barMode: BarModeId;
   reversalsEnabled: boolean;
   botSkill: BotSkillId;
+  autoStart: boolean;
 }
 
 export const DEFAULT_GAME_OPTIONS: GameOptions = {
@@ -178,6 +180,7 @@ export const DEFAULT_GAME_OPTIONS: GameOptions = {
   barMode: 'both',
   reversalsEnabled: true,
   botSkill: 'medium',
+  autoStart: false,
 };
 
 export const MAX_PLAYERS = 20;
@@ -186,6 +189,7 @@ export const JUMP_DURATION_MS = 700;
 export const JUMP_COOLDOWN_MS = 150;
 export const DUCK_MIN_DURATION_MS = 800;
 export const INVINCIBILITY_MS = 1500;
+export const START_GRACE_MS = 2500;
 export const COUNTDOWN_SECONDS = 3;
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

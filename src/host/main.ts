@@ -36,6 +36,8 @@ let latestSnapshot: GameSnapshot = {
   paused: false,
   round: 0,
   countdownSecondsLeft: 0,
+  goBannerActive: false,
+  startGraceRemainingSec: 0,
   speedMultiplier: 1,
   reverseWarningActive: false,
   direction: 1,
@@ -122,7 +124,9 @@ function animate(nowMs: number): void {
     bars.high,
     bars.reverseWarning,
     bars.lowVisible,
-    bars.highVisible
+    bars.highVisible,
+    bars.direction,
+    bars.showDirectionArrows
   );
 
   requestAnimationFrame(animate);

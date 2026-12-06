@@ -459,12 +459,76 @@ body.mode-playing .podium-overlay {
   right: 268px;
 }
 
+.countdown-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
 .countdown-num {
   font-size: 9rem;
+  line-height: 0.95;
   font-weight: 900;
   color: var(--gold);
-  text-shadow: 0 12px 38px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 12px 38px rgba(0, 0, 0, 0.75);
   animation: pop-num 0.7s ease;
+}
+
+.go-title {
+  font-size: 3.6rem;
+  font-weight: 900;
+  color: #06d6a0;
+  text-shadow: 0 10px 30px rgba(0, 0, 0, 0.75);
+  animation: pop-num 0.5s ease;
+}
+
+.dir-callout {
+  background: rgba(9, 23, 46, 0.9);
+  border: 2.5px solid var(--gold);
+  color: #ffffff;
+  font-size: 1.4rem;
+  font-weight: 900;
+  letter-spacing: 1px;
+  padding: 10px 24px;
+  border-radius: 999px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.grace-callout {
+  background: rgba(6, 214, 160, 0.22);
+  border: 1.5px solid #06d6a0;
+  color: #d8fff5;
+  font-size: 0.96rem;
+  font-weight: 800;
+  padding: 6px 16px;
+  border-radius: 999px;
+}
+
+.grace-banner {
+  position: fixed;
+  top: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(6, 214, 160, 0.9);
+  color: #07172e;
+  font-size: 1rem;
+  font-weight: 900;
+  padding: 8px 20px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  box-shadow: 0 8px 24px rgba(6, 214, 160, 0.4);
+  z-index: 15;
+}
+
+body.mode-playing .grace-banner {
+  left: calc((100% - 268px) / 2);
+}
+
+.launch-btn {
+  font-size: 1rem;
+  padding: 12px;
+  box-shadow: 0 8px 20px rgba(255, 209, 102, 0.35);
 }
 
 @keyframes pop-num {

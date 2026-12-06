@@ -324,7 +324,7 @@ describe('Retour au salon et options TV Host', () => {
     expect(engine.getStatus()).toBe('lobby');
   });
 
-  it('lance le compte à rebours auto uniquement avec au moins 1 humain prêt et applique les options', () => {
+  it('attend le bouton Lancer par défaut et lance en autoStart quand activé', () => {
     const { engine, triggerRemote } = createMockEngine();
     engine.updateOptions({ startingLives: 5, barMode: 'low_only', difficulty: 'turbo' });
 
@@ -333,7 +333,7 @@ describe('Retour au salon et options TV Host', () => {
 
     triggerRemote({
       p1: {
-        name: 'Léa',
+        name: 'Bob',
         avatar: createDefaultAvatar(0),
         ready: true,
         lives: 3,
@@ -341,6 +341,12 @@ describe('Retour au salon et options TV Host', () => {
         timestamp: 1,
       },
     });
+    // Par défaut (autoStart: false), le salon attend le bouton "Lancer la partie"
+    expect(engine.getStatus()).toBe('lobby');
+
+    // Avec autoStart: true, l'ajout d'un second joueur prêt déclenche le décompte
+    engine.updateOptions({ autoStart: true });
+    engine.addDemoBot();
     expect(engine.getStatus()).toBe('countdown');
     expect(engine.getBarAngles().lowVisible).toBe(true);
     expect(engine.getBarAngles().highVisible).toBe(false);
@@ -354,5 +360,55 @@ describe('Retour au salon et options TV Host', () => {
     expect(engine.isPaused()).toBe(false);
     engine.removeAllBots();
     expect(engine.getVisualPlayers()).toHaveLength(1);
+  });
+
+  it('place les barres dans la zone vide et protège les joueurs pendant le délai de départ (2,5 s)', () => {
+    const { engine, triggerRemote, lastMeta } = createMockEngine();
+    engine.updateOptions({ difficulty: 'turbo', startingLives: 3 });
+
+    triggerRemote({
+      p1: {
+        name: 'Bob',
+        avatar: createDefaultAvatar(0),
+        ready: true,
+        lives: 3,
+        action: 'idle',
+        timestamp: 1,
+      },
+      p2: {
+        name: 'Alice',
+        avatar: createDefaultAvatar(1),
+        ready: true,
+        lives: 3,
+        action: 'idle',
+        timestamp: 1,
+      },
+    });
+
+    engine.forceStart();
+    expect(engine.getStatus()).toBe('countdown');
+    expect(angularDistance(engine.getBarAngles().low, POLE_OCCLUSION_CENTER)).toBeLessThan(1e-6);
+    expect(lastMeta()?.startDirection).toBe(1);
+
+    // Fin exacte du décompte (3 s) -> début de manche
+    for (let i = 0; i < 80 && engine.getStatus() === 'countdown'; i += 1) {
+      engine.step(0.05);
+    }
+    expect(engine.getStatus()).toBe('playing');
+
+    // Pendant 2,4 s (< 2,5 s de grâce) même sans aucun saut/esquive, personne ne perd de cœur
+    for (let i = 0; i < 48; i += 1) {
+      engine.step(0.05);
+    }
+    for (const p of engine.getVisualPlayers()) {
+      expect(p.lives).toBe(3);
+    }
+
+    // Une fois le délai de grâce écoulé, les collisions retirent bien des cœurs
+    for (let i = 0; i < 45; i += 1) {
+      engine.step(0.05);
+    }
+    const minLives = Math.min(...engine.getVisualPlayers().map((p) => p.lives));
+    expect(minLives).toBeLessThan(3);
   });
 });

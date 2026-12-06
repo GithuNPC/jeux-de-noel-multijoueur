@@ -506,6 +506,12 @@ function bootRoomSession(roomId: string): void {
   const renderController = (): void => {
     lastScreenKind = 'controller';
     const isCountdown = lastMeta?.status === 'countdown';
+    const dirHint =
+      lastMeta?.startDirection === -1
+        ? ' • Sens anti-horaire ↺'
+        : lastMeta?.startDirection === 1
+          ? ' • Sens horaire ↻'
+          : '';
     appEl.innerHTML = `
       <section id="controller-root" class="controller-screen">
         <header class="hud-banner">
@@ -523,7 +529,7 @@ function bootRoomSession(roomId: string): void {
 
         ${
           isCountdown
-            ? `<div id="countdown-banner" class="countdown-pill">⏳ Prépare-toi ! La toupie démarre...</div>`
+            ? `<div id="countdown-banner" class="countdown-pill">⏳ Départ imminent${dirHint}</div>`
             : ''
         }
 

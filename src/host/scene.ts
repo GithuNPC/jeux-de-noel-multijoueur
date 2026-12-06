@@ -199,6 +199,9 @@ export class RinkScene {
   private readonly bloomPass: UnrealBloomPass;
   private readonly lowBarPivot = new THREE.Group();
   private readonly highBarPivot = new THREE.Group();
+  private readonly directionArrowsGroup = new THREE.Group();
+  private readonly directionArrows: { mesh: THREE.Group; baseAngle: number }[] = [];
+  private directionArrowDir: 1 | -1 = 1;
   private readonly decorRoot = new THREE.Group();
   private readonly fencePostsRoot = new THREE.Group();
   private readonly centerPoleRoot = new THREE.Group();
@@ -261,6 +264,7 @@ export class RinkScene {
     this.buildWoodenFenceAndCatenaryGarlands();
     this.buildFallbackFencePosts();
     this.starMesh = this.buildFallbackCandyPole();
+    this.buildDirectionArrows();
     const bars = this.buildSpinningBars();
     this.lowBarMat = bars.lowMat;
     this.highBarMat = bars.highMat;
@@ -448,12 +452,22 @@ export class RinkScene {
     highBarAngle: number,
     reverseWarningActive: boolean,
     lowBarVisible = true,
-    highBarVisible = true
+    highBarVisible = true,
+    direction: 1 | -1 = 1,
+    showDirectionArrows = false
   ): void {
     this.lowBarPivot.visible = lowBarVisible;
     this.highBarPivot.visible = highBarVisible;
     this.lowBarPivot.rotation.y = -lowBarAngle;
     this.highBarPivot.rotation.y = -highBarAngle;
+
+    this.directionArrowsGroup.visible = showDirectionArrows;
+    if (showDirectionArrows) {
+      if (this.directionArrowDir !== direction) {
+        this.orientDirectionArrows(direction);
+      }
+      this.directionArrowsGroup.rotation.y -= direction * dt * 1.15;
+    }
 
     this.starMesh.rotation.y = elapsedSec * 1.5;
     if (reverseWarningActive) {
@@ -782,6 +796,49 @@ export class RinkScene {
     star.position.y = 3.2;
     this.centerPoleRoot.add(base, pole, star);
     return star;
+  }
+
+  private buildDirectionArrows(): void {
+    this.scene.add(this.directionArrowsGroup);
+    this.directionArrowsGroup.visible = false;
+
+    const arrowMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xffb703,
+      emissiveIntensity: 2.2,
+      roughness: 0.2,
+    });
+    const shaftGeo = new THREE.BoxGeometry(0.18, 0.08, 0.65);
+    const headGeo = new THREE.ConeGeometry(0.28, 0.45, 8);
+
+    const radius = 4.1;
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i / 4) * Math.PI * 2;
+      const g = new THREE.Group();
+      const shaft = new THREE.Mesh(shaftGeo, arrowMat);
+      shaft.position.z = -0.22;
+      const head = new THREE.Mesh(headGeo, arrowMat);
+      head.rotation.x = Math.PI / 2;
+      head.position.z = 0.28;
+      g.add(shaft, head);
+      g.position.set(Math.cos(a) * radius, 0.14, Math.sin(a) * radius);
+      this.directionArrowsGroup.add(g);
+      this.directionArrows.push({ mesh: g, baseAngle: a });
+    }
+    this.orientDirectionArrows(1);
+  }
+
+  private orientDirectionArrows(direction: 1 | -1): void {
+    this.directionArrowDir = direction;
+    const radius = 4.1;
+    for (const item of this.directionArrows) {
+      const a = item.baseAngle;
+      const x = Math.cos(a) * radius;
+      const z = Math.sin(a) * radius;
+      const tx = -Math.sin(a) * direction;
+      const tz = Math.cos(a) * direction;
+      item.mesh.lookAt(x + tx, 0.14, z + tz);
+    }
   }
 
   private buildSpinningBars(): {
